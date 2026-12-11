@@ -7,15 +7,19 @@ A responsive, full-stack **Event Ticket Booking System** built incrementally usi
 ## Project Overview & Features
 
 ### Public & Registered User Workflows
-- **Browse & Search Upcoming Events:** View upcoming events and movie screenings sorted chronologically, and filter by event name, venue, category (`movie`, `concert`, `conference`, `sports`, `theatre`, `other`), date range, and price range with pagination.
-- **Event Details & E-Commerce Quantity Selector (`[-] 1 [+]`):** View event details (poster image, description, venue, local date & showtime, duration, ticket price, total/available seats), select a ticket quantity from `1` up to the configurable limit (`10` default, capped at available seats), see the dynamic estimated total, and confirm bookings atomically.
-- **Authentication & Route Protection:** Secure registration (`role: 'user'` enforced server-side) and login with `bcryptjs` password hashing and JWT verification against MongoDB on protected routes.
-- **My Bookings & Cancellation:** View personal booking history (confirmed & cancelled, newest first) and cancel eligible bookings before the event starts, restoring seats once in a MongoDB transaction.
+- **Browse & Search Upcoming Events:** View upcoming events and movie screenings (including 3 Indian demo movie screenings and 5 additional sample films with posters) sorted chronologically, and filter by event name, venue, category (`movie`, `concert`, `conference`, `sports`, `theatre`, `other`), date range, and price range with pagination.
+- **Event Details & E-Commerce Quantity Selector (`[-] 1 [+]`):** View event details (poster image, description, venue & location, language/genre, local date & showtime, duration, ticket price, total theatre capacity, available seats, and already booked seats), and select a ticket quantity from `1` up to the configurable limit (`10` default, capped at available seats) with dynamic estimated pricing.
+- **Interactive Theatre Seat Selection (`/showtimes/:showtimeId/seats`):** Clicking **Confirm Booking** navigates to the interactive cinema seating map instead of booking immediately. Users select exact individual seats matching their requested quantity (`X / Y seats selected`) across configurable rows and `left` / `middle` / `right` sections with aisle spacing and dynamic category pricing (`front`, `middle`, `back`, `corner`, `premium`).
+- **Temporary Seat Holds & Server-Authoritative Booking Confirmation:** Selecting seats acquires a 5-minute temporary MongoDB hold (`held`), blocks competing users (`409 Conflict`), displays live subtotal + convenience charges, and confirms atomically via **Confirm & Book Tickets** with stored per-seat price snapshots.
+- **Preserved Quantity Booking Compatibility:** Legacy `POST /api/events/:id/book` ticket-quantity booking remains fully supported alongside `POST /api/bookings/confirm`.
+- **Authentication, My Bookings & Cancellation:** Secure registration (`role: 'user'` enforced server-side), JWT authentication, booking history with seat badges and totals, and owner-only cancellation before the event starts (atomically restoring seat statuses and inventory).
 
 ### Admin Dashboard Workflows (`/admin`)
-- **Live Overview KPIs (Computed from MongoDB):** Total Events, Upcoming Events, Total Bookings, Confirmed Bookings, Cancelled Bookings, Total Tickets Sold, Available Tickets, and Confirmed Revenue, plus status & category distribution bars.
-- **Event Management:** Create, edit, search/filter, and delete eligible events (`409 Conflict` if confirmed bookings exist), and add seats to events (`POST /api/events/:id/add-seats`, updating both `availableSeats` and `totalSeats`).
-- **Booking Management & Recent Activity:** Inspect customer details, event info, ticket quantities, totals, statuses, and chronological activity (new events, bookings, cancellations, and inventory updates).
+- **Live Overview KPIs (Computed from MongoDB):** Total Events, Total Movies, Total Showtimes, Total Theatre Seats, Available / Booked / Held / Blocked Seats, Total Bookings, Confirmed & Cancelled Bookings, Total Tickets Sold, Seat Occupancy %, and Confirmed Revenue.
+- **Event Management:** Create, edit, search/filter, and delete eligible events (`409 Conflict` if confirmed bookings exist), and add seats (`POST /api/events/:id/add-seats`).
+- **Seat Management (`Seat Management` tab):** Inspect showtime seating maps, block/unblock eligible `available` seats without modifying confirmed bookings, configure theatre rows/seats/sections/category prices for future bookings, and record audit logs.
+- **Booking Management (`Booking Management` tab):** Search by booking ID or customer, filter by event, showtime, status, and date, inspect selected seats/price snapshots, and monitor active temporary seat holds.
+- **Analytics & Charts (`Analytics & Charts` tab):** Database-driven daily, weekly, monthly, movie-wise, and showtime-wise bookings, occupancy by showtime, and booking status distribution charts.
 
 ### Engineering & Concurrency Guarantees
 - Backend is the sole source of truth for authentication, authorization, inventory, booking totals, and statuses.
@@ -43,14 +47,14 @@ A responsive, full-stack **Event Ticket Booking System** built incrementally usi
 ├── backend/
 │   ├── src/
 │   │   ├── config/database.js     # MongoDB Mongoose connection
-│   │   ├── models/                # User, Event, Booking schemas & indexes
-│   │   ├── repositories/          # Data access & conditional atomic updates
-│   │   ├── services/              # Auth, Event, Booking, Admin business logic & transactions
+│   │   ├── models/                # User, Event, Showtime, Seat, Booking, AuditLog schemas & indexes
+│   │   ├── repositories/          # Data access, atomic seat holds & conditional inventory updates
+│   │   ├── services/              # Auth, Event, Seat, Booking, Admin business logic & transactions
 │   │   ├── controllers/           # HTTP request/response translation
 │   │   ├── routes/                # Express route definitions & middleware wiring
 │   │   ├── middleware/            # authenticate, authorizeAdmin, validateRequest, errorHandler
 │   │   ├── validators/            # Zod request schemas
-│   │   ├── scripts/               # seedAdmin.js & seedMovies.js
+│   │   ├── scripts/               # Idempotent seedAdmin.js & seedMovies.js
 │   │   ├── utils/                 # ApiError, asyncHandler, runInTransaction
 │   │   ├── app.js                 # Express app setup
 │   │   └── server.js              # Server entrypoint
@@ -62,12 +66,12 @@ A responsive, full-stack **Event Ticket Booking System** built incrementally usi
 │   ├── package.json
 │   └── vitest.config.js
 ├── frontend/
-│   ├── public/posters/            # Local movie poster images
+│   ├── public/posters/            # Local movie poster images (including 3 Indian demo movie posters)
 │   ├── src/
 │   │   ├── app/                   # App shell & React Router routes
-│   │   ├── components/            # Header, EventCard, SearchFilters, QuantitySelector, route guards
+│   │   ├── components/            # Shared UI, QuantitySelector, seats/*, admin/* panels, route guards
 │   │   ├── context/               # AuthContext (JWT session persistence via localStorage)
-│   │   ├── pages/                 # Events, EventDetails, Login, Register, MyBookings, AdminDashboard
+│   │   ├── pages/                 # Events, EventDetails, SeatSelection, Login, Register, MyBookings, AdminDashboard
 │   │   ├── services/              # fetch API client & endpoint wrappers
 │   │   └── utils/                 # Local timezone date & currency formatters
 │   ├── tests/                     # Vitest + React Testing Library interaction tests
@@ -147,7 +151,7 @@ Copy-Item .env.example .env
 # Update backend/.env with your MongoDB URI, JWT_SECRET, and ADMIN_* credentials
 ```
 
-Seed the admin account and 5 sample upcoming movies:
+Seed the admin account and idempotent demo movies + showtime seat layouts (3 Indian movie demo screenings + 5 sample movies):
 ```powershell
 npm run seed:admin
 npm run seed:movies
@@ -184,14 +188,26 @@ All routes are prefixed with `/api`.
 | `GET` | `/events` | Public | List upcoming events (paginated, sorted ascending) |
 | `GET` | `/events/search` | Public | Filter upcoming events (`name`, `venue`, `category`, `fromDate`, `toDate`, `minPrice`, `maxPrice`, `page`, `limit`) |
 | `GET` | `/events/:id` | Public | Get event details |
-| `POST` | `/events` | Admin | Create event |
+| `GET` | `/events/:eventId/showtimes` | Public | List showtimes & seat availability for an event |
+| `POST` | `/events` | Admin | Create event (auto-provisions default Showtime & Seat layout) |
 | `PUT` | `/events/:id` | Admin | Update event details |
 | `DELETE` | `/events/:id` | Admin | Delete eligible event (`409` if confirmed bookings exist) |
 | `POST` | `/events/:id/add-seats` | Admin | Add seats (`availableSeats` & `totalSeats` incremented) |
-| `POST` | `/events/:id/book` | Authenticated | Book ticket quantity transactionally (`{ tickets }`) |
+| `GET` | `/showtimes/:showtimeId/seats` | Public (opt. auth) | Get showtime seating layout, category prices, and live statuses (`available`, `held`, `booked`, `blocked`) |
+| `POST` | `/showtimes/:showtimeId/seats/hold` | Authenticated | Acquire/extend 5-minute temporary seat hold atomically (`409` if unavailable) |
+| `DELETE` | `/showtimes/:showtimeId/seats/hold` | Authenticated | Release the authenticated user's temporary holds |
+| `POST` | `/events/:id/book` | Authenticated | Book ticket quantity transactionally (`{ tickets }`, original assignment compatibility) |
+| `POST` | `/bookings/confirm` | Authenticated | Confirm seat booking from held seats, recalculate totals server-side, snapshot prices (`{ showtimeId, seatIds, requestedQuantity }`) |
 | `GET` | `/bookings/me` | Authenticated | List own bookings (newest first, paginated) |
-| `POST` | `/bookings/:id/cancel` | Booking Owner | Cancel before event starts & restore seats transactionally |
+| `POST` | `/bookings/:id/cancel` | Booking Owner | Cancel before event starts & restore seat statuses + inventory transactionally |
 | `GET` | `/admin/dashboard` | Admin | Live DB stats, filtered events, populated bookings, category breakdown, recent activity |
+| `GET` | `/admin/seats` | Admin | Inspect showtimes, layout config, seat inventory, and audit logs |
+| `PUT` | `/admin/showtimes/:showtimeId/layout` | Admin | Configure rows, seats/row, sections, categories, and category prices |
+| `PUT` | `/admin/showtimes/:showtimeId/pricing` | Admin | Update category prices for future unbooked seats |
+| `PUT` | `/admin/seats/:seatId/block` | Admin | Block an eligible available seat with audit logging |
+| `PUT` | `/admin/seats/:seatId/unblock` | Admin | Unblock a blocked seat with audit logging |
+| `GET` | `/admin/bookings` | Admin | Filter/search bookings & inspect active temporary holds |
+| `GET` | `/admin/analytics` | Admin | DB-calculated occupancy, status distribution, daily/weekly/monthly/movie-wise/showtime-wise analytics |
 
 ---
 
@@ -206,8 +222,8 @@ npm test
 ```
 
 Verified result:
-- **Test Files:** `14 passed (14)`
-- **Tests:** `70 passed (70)` (covering auth registration/login/JWT/admin role, event CRUD/search/totalSeats/deletion guard, transactional ticket booking, concurrency/rollback, price snapshot immutability, owner-only cancellation, and Admin Dashboard analytics).
+- **Test Files:** `17 passed (17)`
+- **Tests:** `81 passed (81)` (covering auth registration/login/JWT/admin role, event CRUD/search/totalSeats/deletion guard, transactional ticket quantity booking, interactive showtime seat layouts, 5-minute seat holds/expiry/release, server-side category pricing & snapshots, last-2-seats concurrency protection, rollback hold cleanup, owner-only cancellation + seat restoration, admin seat blocking/pricing/bookings monitoring, and DB-driven analytics).
 
 ### Frontend Tests & Build
 ```powershell
@@ -217,9 +233,9 @@ npm run build
 ```
 
 Verified result:
-- **Test Files:** `4 passed (4)`
-- **Tests:** `10 passed (10)` (covering registration/login validation, event search/filters, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total, booking confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` stats/bookings/activity/event creation/add-seats).
-- **Production Build:** `vite build` succeeded cleanly (`62 modules transformed`).
+- **Test Files:** `5 passed (5)`
+- **Tests:** `13 passed (13)` (covering registration/login validation, event search/filters, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total navigation to seat selection, `SeatSelectionPage` legend/category prices/exact seat count enforcement/hold-release/confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` overview KPIs, Seat Management, Booking Management, and Analytics panels).
+- **Production Build:** `vite build` succeeded cleanly (`74 modules transformed`).
 
 ---
 
@@ -247,17 +263,17 @@ Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`)
 ## My AI Usage
 
 ### AI Tools Used
-- **Antigravity AI coding assistant** (plus image generation for the 5 movie poster assets in `frontend/public/posters/`).
+- **Antigravity AI coding assistant** (plus generated demonstration movie poster assets stored locally in `frontend/public/posters/`).
 
 ### How AI Tools Were Used
-- **Planning & Architecture:** Designed the Express/Mongoose layered backend (`models` → `repositories` → `services` → `controllers` → `routes`), transaction boundaries, and modular React UI components (`QuantitySelector`, `SearchFilters`, `EventCard`, `AdminDashboardPage`).
-- **TDD Implementation:** Drafted failing unit and integration tests before implementing production code across authentication, events, transactional booking/cancellation, admin analytics, and React Testing Library UI interactions.
-- **Scope Alignment & Refactoring:** When an intermediate turn explored a physical seat-map UI (`A1`, `B2`), inspected the codebase against the original Incubyte specification and removed the conflicting seat-map bloat in favor of the clean E-commerce `[-] 1 [+]` Ticket Quantity Selector and real-DB Admin Dashboard.
+- **Planning & Architecture:** Designed the Express/Mongoose layered backend (`models` → `repositories` → `services` → `controllers` → `routes`), transaction boundaries, `Showtime` / `Seat` / `AuditLog` schemas, and modular React UI components (`QuantitySelector`, `SeatLayout`, `SeatSelectionSummary`, `BookingConfirmation`, and Admin `Seat`/`Booking`/`Analytics` panels).
+- **TDD Implementation:** Drafted failing unit and integration tests first across authentication, events, quantity booking, interactive seat holds/concurrency/confirmation/cancellation, admin monitoring/analytics, and React Testing Library UI workflows before implementing production code and refactoring.
+- **Iterative Scope Alignment:** Preserved 100% of original Incubyte ticket-quantity compatibility (`[-] 1 [+]` selector and `POST /api/events/:id/book`) while wiring clicking `Confirm Booking` into `/showtimes/:showtimeId/seats` and extending the Admin Dashboard with seat management, booking search/filters, active holds, and chart analytics.
 
 ### How Generated Code Was Reviewed & Verified
-- Reviewed all models, Zod schemas, atomic conditional updates, and React components for security (role enforcement, regex escaping, server-side totals, credential handling).
-- Moved Atlas credentials into gitignored `backend/.env` and restored `backend/.env.example` to safe placeholders.
-- Executed `cd backend; npm test` (**70/70 passed**), `cd frontend; npm test; npm run build` (**10/10 passed**, clean build), and verified live endpoints on `http://localhost:5000` against MongoDB Atlas.
+- Reviewed all Mongoose schemas, compound unique indexes (`{ showtime: 1, seatNumber: 1 }`), Zod schemas, conditional atomic updates, transaction handlers, and React components for security and correctness.
+- Kept real credentials strictly in gitignored `backend/.env` and clean placeholders in `backend/.env.example`.
+- Executed `cd backend; npm test` (**17 files / 81 tests passed**), `cd frontend; npm test` (**5 files / 13 tests passed**), `cd frontend; npm run build` (`vite build`, **74 modules transformed**), idempotent `npm run seed:movies`, and live localhost E2E verification (`http://localhost:5000` + `http://localhost:5173` against MongoDB Atlas) covering concurrent seat holds (`409 Conflict`), server price calculation, booking confirmation, seat restoration on cancel, legacy `POST /api/events/:id/book`, and admin seat block/unblock/bookings/analytics.
 
 ### Impact on Development Workflow
 - Accelerated boilerplate, test case brainstorming, and documentation while keeping strict TDD discipline and manual verification at every stage.
