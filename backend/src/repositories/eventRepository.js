@@ -5,8 +5,12 @@ export const eventRepository = {
     return Event.create(eventData);
   },
 
-  async findById(id) {
-    return Event.findById(id).exec();
+  async findById(id, session = null) {
+    const query = Event.findById(id);
+    if (session) {
+      query.session(session);
+    }
+    return query.exec();
   },
 
   async findByEventCode(eventCode) {
@@ -47,11 +51,23 @@ export const eventRepository = {
     return Event.findByIdAndDelete(id).exec();
   },
 
-  async incrementSeats(id, seats) {
+  async incrementSeats(id, seats, session = null) {
     return Event.findByIdAndUpdate(
       id,
       { $inc: { availableSeats: seats } },
-      { new: true, runValidators: true }
+      { new: true, runValidators: true, ...(session ? { session } : {}) }
+    ).exec();
+  },
+
+  async decrementSeatsIfAvailable(id, tickets, now, session) {
+    return Event.findOneAndUpdate(
+      {
+        _id: id,
+        startsAt: { $gt: now },
+        availableSeats: { $gte: tickets },
+      },
+      { $inc: { availableSeats: -tickets } },
+      { new: true, session }
     ).exec();
   },
 };

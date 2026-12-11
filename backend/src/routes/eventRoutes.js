@@ -10,6 +10,7 @@ import {
   searchEventsQuerySchema,
   updateEventSchema,
 } from '../validators/eventSchemas.js';
+import { bookTicketsSchema } from '../validators/bookingSchemas.js';
 import {
   addSeats,
   createEvent,
@@ -19,6 +20,7 @@ import {
   searchUpcomingEvents,
   updateEvent,
 } from '../controllers/eventController.js';
+import { bookTickets } from '../controllers/bookingController.js';
 
 const router = Router();
 
@@ -62,6 +64,14 @@ router.post(
   validateRequest(eventIdParamSchema, 'params'),
   validateRequest(addSeatsSchema),
   addSeats
+);
+
+router.post(
+  '/:id/book',
+  authenticate,
+  validateRequest(eventIdParamSchema, 'params'),
+  validateRequest(bookTicketsSchema),
+  bookTickets
 );
 
 export default router;
