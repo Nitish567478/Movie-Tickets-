@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { EVENT_CATEGORIES } from '../models/Event.js';
-import { seatLayoutConfigSchema } from './seatSchemas.js';
 
 export const MAX_PAGE_LIMIT = 50;
 export const DEFAULT_PAGE_LIMIT = 10;
@@ -93,6 +92,13 @@ const baseEventFields = {
     })
     .finite('ticketPrice must be a finite number')
     .min(0, 'ticketPrice cannot be negative'),
+  totalSeats: z
+    .number({
+      invalid_type_error: 'totalSeats must be a whole number',
+    })
+    .int('totalSeats must be a whole number')
+    .min(0, 'totalSeats cannot be negative')
+    .optional(),
   availableSeats: z
     .number({
       required_error: 'availableSeats is required',
@@ -101,10 +107,23 @@ const baseEventFields = {
     .int('availableSeats must be a whole number')
     .min(0, 'availableSeats cannot be negative'),
   imageUrl: imageUrlSchema.optional().default(''),
-  seatConfig: seatLayoutConfigSchema.optional(),
 };
 
-export const createEventSchema = z.object(baseEventFields).strip();
+export const createEventSchema = z
+  .object(baseEventFields)
+  .strip()
+  .superRefine((data, ctx) => {
+    if (
+      data.totalSeats !== undefined &&
+      data.availableSeats > data.totalSeats
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['availableSeats'],
+        message: 'availableSeats cannot exceed totalSeats',
+      });
+    }
+  });
 
 export const updateEventSchema = z
   .object(baseEventFields)

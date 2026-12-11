@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../config/database.js';
 import Event from '../models/Event.js';
-import { ensureSeatsInitialized } from '../services/seatService.js';
 
 export const LATEST_MOVIES = [
   {
@@ -16,19 +15,10 @@ export const LATEST_MOVIES = [
     category: 'movie',
     startsAt: new Date('2027-06-18T18:30:00.000Z'),
     durationMinutes: 145,
-    ticketPrice: 320,
-    availableSeats: 80,
-    totalSeats: 80,
+    ticketPrice: 450,
+    totalSeats: 180,
+    availableSeats: 180,
     imageUrl: '/posters/spider-verse.jpg',
-    seatConfig: {
-      rows: 8,
-      seatsPerRow: 10,
-      sections: { left: 2, middle: 6, right: 2 },
-      categoryPrices: { front: 320, middle: 480, back: 400, corner: 350 },
-      cornerSectionsEnabled: true,
-      maxSeatsPerBooking: 10,
-      holdDurationMinutes: 5,
-    },
   },
   {
     eventCode: 'MOV-2027-002',
@@ -39,19 +29,10 @@ export const LATEST_MOVIES = [
     category: 'movie',
     startsAt: new Date('2027-03-25T19:00:00.000Z'),
     durationMinutes: 132,
-    ticketPrice: 280,
-    availableSeats: 80,
-    totalSeats: 80,
+    ticketPrice: 420,
+    totalSeats: 200,
+    availableSeats: 200,
     imageUrl: '/posters/supernova-kaiju.jpg',
-    seatConfig: {
-      rows: 8,
-      seatsPerRow: 10,
-      sections: { left: 2, middle: 6, right: 2 },
-      categoryPrices: { front: 280, middle: 450, back: 360, corner: 320 },
-      cornerSectionsEnabled: true,
-      maxSeatsPerBooking: 10,
-      holdDurationMinutes: 5,
-    },
   },
   {
     eventCode: 'MOV-2027-003',
@@ -62,19 +43,10 @@ export const LATEST_MOVIES = [
     category: 'movie',
     startsAt: new Date('2027-04-30T17:30:00.000Z'),
     durationMinutes: 138,
-    ticketPrice: 250,
-    availableSeats: 80,
-    totalSeats: 80,
+    ticketPrice: 380,
+    totalSeats: 160,
+    availableSeats: 160,
     imageUrl: '/posters/legend-of-zelda.jpg',
-    seatConfig: {
-      rows: 8,
-      seatsPerRow: 10,
-      sections: { left: 2, middle: 6, right: 2 },
-      categoryPrices: { front: 250, middle: 420, back: 340, corner: 300 },
-      cornerSectionsEnabled: true,
-      maxSeatsPerBooking: 10,
-      holdDurationMinutes: 5,
-    },
   },
   {
     eventCode: 'MOV-2027-004',
@@ -85,19 +57,10 @@ export const LATEST_MOVIES = [
     category: 'movie',
     startsAt: new Date('2027-05-28T20:00:00.000Z'),
     durationMinutes: 140,
-    ticketPrice: 300,
-    availableSeats: 80,
-    totalSeats: 80,
+    ticketPrice: 480,
+    totalSeats: 150,
+    availableSeats: 150,
     imageUrl: '/posters/starfighter.jpg',
-    seatConfig: {
-      rows: 8,
-      seatsPerRow: 10,
-      sections: { left: 2, middle: 6, right: 2 },
-      categoryPrices: { front: 300, middle: 490, back: 390, corner: 340 },
-      cornerSectionsEnabled: true,
-      maxSeatsPerBooking: 10,
-      holdDurationMinutes: 5,
-    },
   },
   {
     eventCode: 'MOV-2027-005',
@@ -108,19 +71,10 @@ export const LATEST_MOVIES = [
     category: 'movie',
     startsAt: new Date('2027-12-17T18:00:00.000Z'),
     durationMinutes: 168,
-    ticketPrice: 350,
-    availableSeats: 80,
-    totalSeats: 80,
+    ticketPrice: 550,
+    totalSeats: 240,
+    availableSeats: 240,
     imageUrl: '/posters/secret-wars.jpg',
-    seatConfig: {
-      rows: 8,
-      seatsPerRow: 10,
-      sections: { left: 2, middle: 6, right: 2 },
-      categoryPrices: { front: 350, middle: 580, back: 460, corner: 410 },
-      cornerSectionsEnabled: true,
-      maxSeatsPerBooking: 10,
-      holdDurationMinutes: 5,
-    },
   },
 ];
 
@@ -128,34 +82,32 @@ export async function seedLatestMovies(movies = LATEST_MOVIES) {
   let createdCount = 0;
 
   for (const movie of movies) {
-    let eventDoc = await Event.findOne({ eventCode: movie.eventCode }).exec();
-    if (!eventDoc) {
-      eventDoc = await Event.create(movie);
+    const existing = await Event.findOne({ eventCode: movie.eventCode }).exec();
+    if (!existing) {
+      await Event.create(movie);
       createdCount += 1;
     } else {
       let changed = false;
-      if (movie.imageUrl && eventDoc.imageUrl !== movie.imageUrl) {
-        eventDoc.imageUrl = movie.imageUrl;
+      if (movie.imageUrl && existing.imageUrl !== movie.imageUrl) {
+        existing.imageUrl = movie.imageUrl;
         changed = true;
       }
-      if (!eventDoc.description && movie.description) {
-        eventDoc.description = movie.description;
+      if (!existing.description && movie.description) {
+        existing.description = movie.description;
         changed = true;
       }
-      if (!eventDoc.durationMinutes && movie.durationMinutes) {
-        eventDoc.durationMinutes = movie.durationMinutes;
+      if (!existing.durationMinutes && movie.durationMinutes) {
+        existing.durationMinutes = movie.durationMinutes;
         changed = true;
       }
-      if (!eventDoc.seatConfig?.rows && movie.seatConfig) {
-        eventDoc.seatConfig = movie.seatConfig;
+      if (!existing.totalSeats) {
+        existing.totalSeats = existing.availableSeats;
         changed = true;
       }
       if (changed) {
-        await eventDoc.save();
+        await existing.save();
       }
     }
-
-    await ensureSeatsInitialized(eventDoc);
   }
 
   return { createdCount, totalSampleMovies: movies.length };

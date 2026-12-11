@@ -51,10 +51,14 @@ export const eventRepository = {
     return Event.findByIdAndDelete(id).exec();
   },
 
-  async incrementSeats(id, seats, session = null) {
+  async incrementSeats(id, seats, session = null, { includeTotal = false } = {}) {
+    const incFields = includeTotal
+      ? { availableSeats: seats, totalSeats: seats }
+      : { availableSeats: seats };
+
     return Event.findByIdAndUpdate(
       id,
-      { $inc: { availableSeats: seats } },
+      { $inc: incFields },
       { new: true, runValidators: true, ...(session ? { session } : {}) }
     ).exec();
   },
