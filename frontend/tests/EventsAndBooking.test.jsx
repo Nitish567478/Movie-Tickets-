@@ -62,7 +62,7 @@ describe('EventsPage and EventDetailsPage', () => {
     );
 
     expect(await screen.findByText('Summer Jazz Night')).toBeInTheDocument();
-    expect(screen.getByText(/40 seats left/i)).toBeInTheDocument();
+    expect(screen.getByText('40 / 40 Seats Available')).toBeInTheDocument();
     expect(screen.getByAltText('Summer Jazz Night poster')).toHaveAttribute(
       'src',
       '/posters/spider-verse.jpg'
