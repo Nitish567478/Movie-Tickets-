@@ -4,7 +4,6 @@ import SearchFilters, {
   INITIAL_EVENT_FILTERS,
 } from '../components/SearchFilters.jsx';
 import LoadingState from '../components/LoadingState.jsx';
-import ErrorMessage from '../components/ErrorMessage.jsx';
 import { fetchUpcomingEvents, searchEvents } from '../services/eventApi.js';
 import {
   localDateEndToIso,
@@ -24,10 +23,11 @@ const QUICK_CATEGORIES = [
 
 const SORT_OPTIONS = [
   { value: 'recommended', label: 'Recommended' },
-  { value: 'upcoming', label: 'Upcoming First' },
+  { value: 'upcoming', label: 'Upcoming Events First' },
+  { value: 'recently_added', label: 'Recently Added' },
+  { value: 'oldest_added', label: 'Oldest Added' },
   { value: 'price_asc', label: 'Price: Low to High' },
   { value: 'price_desc', label: 'Price: High to Low' },
-  { value: 'seats_desc', label: 'Seats Available: High to Low' },
 ];
 
 function buildApiSearchParams(filters, page) {
@@ -48,6 +48,12 @@ function hasAnyFilter(filters) {
   );
 }
 
+function getCreatedTimestamp(event) {
+  const raw = event.createdAt || event.startsAt;
+  const ms = new Date(raw).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 export default function EventsPage() {
   const [events, setEvents] = useState([]);
   const [pagination, setPagination] = useState({
@@ -66,57 +72,63 @@ export default function EventsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const updateDiscoveryMetadata = useCallback((loadedEvents, loadedPagination, filtering) => {
-    if (!filtering) {
-      const categoriesSet = new Set(
-        loadedEvents.map((e) => e.category).filter(Boolean)
-      );
-      setHeroStats({
-        totalUpcoming: loadedPagination?.total ?? loadedEvents.length,
-        categoriesCount: categoriesSet.size,
+  const updateDiscoveryMetadata = useCallback(
+    (loadedEvents, loadedPagination, filtering) => {
+      if (!filtering) {
+        const categoriesSet = new Set(
+          loadedEvents.map((e) => e.category).filter(Boolean)
+        );
+        setHeroStats({
+          totalUpcoming: loadedPagination?.total ?? loadedEvents.length,
+          categoriesCount: categoriesSet.size,
+        });
+      }
+
+      setSuggestions((prev) => {
+        const nameSet = new Set(prev.names);
+        const venueSet = new Set(prev.venues);
+        loadedEvents.forEach((ev) => {
+          if (ev.name) nameSet.add(ev.name);
+          if (ev.venue) venueSet.add(ev.venue);
+        });
+        return {
+          names: Array.from(nameSet),
+          venues: Array.from(venueSet),
+        };
       });
-    }
+    },
+    []
+  );
 
-    setSuggestions((prev) => {
-      const nameSet = new Set(prev.names);
-      const venueSet = new Set(prev.venues);
-      loadedEvents.forEach((ev) => {
-        if (ev.name) nameSet.add(ev.name);
-        if (ev.venue) venueSet.add(ev.venue);
-      });
-      return {
-        names: Array.from(nameSet),
-        venues: Array.from(venueSet),
-      };
-    });
-  }, []);
+  const loadEvents = useCallback(
+    async (page = 1, nextFilters = null) => {
+      setLoading(true);
+      setError('');
+      try {
+        const filtering = Boolean(nextFilters && hasAnyFilter(nextFilters));
+        const data = filtering
+          ? await searchEvents(buildApiSearchParams(nextFilters, page))
+          : await fetchUpcomingEvents({ page, limit: PAGE_LIMIT });
 
-  const loadEvents = useCallback(async (page = 1, nextFilters = null) => {
-    setLoading(true);
-    setError('');
-    try {
-      const filtering = Boolean(nextFilters && hasAnyFilter(nextFilters));
-      const data = filtering
-        ? await searchEvents(buildApiSearchParams(nextFilters, page))
-        : await fetchUpcomingEvents({ page, limit: PAGE_LIMIT });
+        const loadedEvents = data.events || [];
+        const loadedPagination = data.pagination || {
+          page,
+          limit: PAGE_LIMIT,
+          total: loadedEvents.length,
+          totalPages: loadedEvents.length > 0 ? 1 : 0,
+        };
 
-      const loadedEvents = data.events || [];
-      const loadedPagination = data.pagination || {
-        page,
-        limit: PAGE_LIMIT,
-        total: loadedEvents.length,
-        totalPages: loadedEvents.length > 0 ? 1 : 0,
-      };
-
-      setEvents(loadedEvents);
-      setPagination(loadedPagination);
-      updateDiscoveryMetadata(loadedEvents, loadedPagination, filtering);
-    } catch (err) {
-      setError(err.message || 'Unable to load upcoming events.');
-    } finally {
-      setLoading(false);
-    }
-  }, [updateDiscoveryMetadata]);
+        setEvents(loadedEvents);
+        setPagination(loadedPagination);
+        updateDiscoveryMetadata(loadedEvents, loadedPagination, filtering);
+      } catch (err) {
+        setError(err.message || 'Unable to load upcoming events.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [updateDiscoveryMetadata]
+  );
 
   useEffect(() => {
     loadEvents(1, null);
@@ -155,7 +167,18 @@ export default function EventsPage() {
     const list = [...events];
     if (sortBy === 'upcoming') {
       return list.sort(
-        (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()
+        (a, b) =>
+          new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()
+      );
+    }
+    if (sortBy === 'recently_added') {
+      return list.sort(
+        (a, b) => getCreatedTimestamp(b) - getCreatedTimestamp(a)
+      );
+    }
+    if (sortBy === 'oldest_added') {
+      return list.sort(
+        (a, b) => getCreatedTimestamp(a) - getCreatedTimestamp(b)
       );
     }
     if (sortBy === 'price_asc') {
@@ -164,11 +187,6 @@ export default function EventsPage() {
     if (sortBy === 'price_desc') {
       return list.sort((a, b) => (b.ticketPrice || 0) - (a.ticketPrice || 0));
     }
-    if (sortBy === 'seats_desc') {
-      return list.sort(
-        (a, b) => (b.availableSeats || 0) - (a.availableSeats || 0)
-      );
-    }
     return list;
   }, [events, sortBy]);
 
@@ -176,25 +194,21 @@ export default function EventsPage() {
 
   return (
     <section className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-700 via-purple-700 to-indigo-900 px-6 py-8 text-white shadow-sm sm:px-9 sm:py-10">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-700 via-purple-700 to-indigo-900 px-6 py-7 text-white shadow-sm sm:px-9 sm:py-9">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-20 right-1/3 h-48 w-48 rounded-full bg-fuchsia-400/15 blur-2xl"
+          className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-white/10 blur-2xl"
         />
 
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-violet-100 backdrop-blur-xs">
+            <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-violet-100">
               StagePass Live Discovery
             </span>
             <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
               Discover Events. Experience More.
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-violet-100 sm:text-base">
+            <p className="mt-2.5 text-sm leading-relaxed text-violet-100 sm:text-base">
               Explore concerts, movies, conferences, sports and unforgettable
               experiences. Find your next event and book your tickets
               effortlessly.
@@ -242,7 +256,7 @@ export default function EventsPage() {
                 {heroStats.categoriesCount === 1 ? 'Category' : 'Categories'}
               </p>
               <p className="mt-0.5 text-xs font-medium text-violet-100">
-                Live Now
+                Available Now
               </p>
             </div>
           </div>
@@ -261,7 +275,7 @@ export default function EventsPage() {
               type="button"
               onClick={() => handleCategoryShortcut(cat.value)}
               aria-pressed={isActive}
-              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-all ${
+              className={`inline-flex h-9 items-center rounded-full border px-4 text-sm font-medium transition-colors ${
                 isActive
                   ? 'border-violet-700 bg-violet-700 text-white shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800'
@@ -288,7 +302,12 @@ export default function EventsPage() {
           </p>
           <button
             type="button"
-            onClick={() => loadEvents(pagination.page || 1, hasAnyFilter(filters) ? filters : null)}
+            onClick={() =>
+              loadEvents(
+                pagination.page || 1,
+                hasAnyFilter(filters) ? filters : null
+              )
+            }
             className="shrink-0 rounded-xl border border-rose-300 bg-white px-4 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-100"
           >
             Try Again

@@ -8,7 +8,6 @@ export const CATEGORY_OPTIONS = [
   { value: 'conference', label: 'Conferences' },
   { value: 'sports', label: 'Sports' },
   { value: 'theatre', label: 'Theatre' },
-  { value: 'other', label: 'Other' },
 ];
 
 export const INITIAL_EVENT_FILTERS = {
@@ -31,6 +30,8 @@ const FILTER_LABELS = {
   toDate: 'To',
 };
 
+const ADVANCED_KEYS = ['minPrice', 'maxPrice', 'fromDate', 'toDate'];
+
 export default function SearchFilters({
   filters: externalFilters,
   onSearch,
@@ -41,6 +42,7 @@ export default function SearchFilters({
   const [filters, setFilters] = useState(
     externalFilters || INITIAL_EVENT_FILTERS
   );
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [validationError, setValidationError] = useState('');
 
   useEffect(() => {
@@ -72,11 +74,13 @@ export default function SearchFilters({
 
     if ((minVal !== null && minVal < 0) || (maxVal !== null && maxVal < 0)) {
       setValidationError('Prices cannot be negative.');
+      setAdvancedOpen(true);
       return;
     }
 
     if (minVal !== null && maxVal !== null && minVal > maxVal) {
       setValidationError('Minimum price cannot exceed maximum price.');
+      setAdvancedOpen(true);
       return;
     }
 
@@ -86,6 +90,7 @@ export default function SearchFilters({
       filters.fromDate > filters.toDate
     ) {
       setValidationError('From date cannot be after To date.');
+      setAdvancedOpen(true);
       return;
     }
 
@@ -98,17 +103,22 @@ export default function SearchFilters({
     onReset();
   };
 
+  const advancedActiveCount = ADVANCED_KEYS.filter(
+    (key) => String(filters[key] || '').trim() !== ''
+  ).length;
+
   const activeEntries = Object.entries(filters).filter(
-    ([, value]) => value !== undefined && value !== null && String(value).trim() !== ''
+    ([, value]) =>
+      value !== undefined && value !== null && String(value).trim() !== ''
   );
 
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-6"
+      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5"
       aria-label="Event search and filters"
     >
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
         <div>
           <label
             htmlFor="filter-name"
@@ -138,7 +148,7 @@ export default function SearchFilters({
               list="stagepass-event-suggestions"
               value={filters.name}
               onChange={handleChange}
-              placeholder="e.g. Kalki, Jazz Night"
+              placeholder="Search movies, concerts and events..."
               className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
             />
             {filters.name && (
@@ -193,7 +203,7 @@ export default function SearchFilters({
               list="stagepass-venue-suggestions"
               value={filters.venue}
               onChange={handleChange}
-              placeholder="e.g. PVR Luxe IMAX"
+              placeholder="Search by venue..."
               className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
             />
             {filters.venue && (
@@ -235,8 +245,78 @@ export default function SearchFilters({
             ))}
           </select>
         </div>
+      </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          aria-expanded={advancedOpen}
+          aria-controls="advanced-filters-panel"
+          onClick={() => setAdvancedOpen((prev) => !prev)}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-violet-200 hover:bg-violet-50 hover:text-violet-800"
+        >
+          <svg
+            aria-hidden="true"
+            className="h-3.5 w-3.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
+            />
+          </svg>
+          <span>Advanced Filters</span>
+          {advancedActiveCount > 0 && (
+            <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-violet-700 px-1 text-[10px] font-bold text-white">
+              {advancedActiveCount}
+            </span>
+          )}
+          <svg
+            aria-hidden="true"
+            className={`h-3.5 w-3.5 transition-transform duration-150 ${
+              advancedOpen ? 'rotate-180' : ''
+            }`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M19 9l-7 7-7-7"
+            />
+          </svg>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleClear}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+          >
+            Reset
+          </button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="rounded-xl bg-violet-700 px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Apply Filters
+          </button>
+        </div>
+      </div>
+
+      {advancedOpen && (
+        <div
+          id="advanced-filters-panel"
+          className="mt-4 grid grid-cols-1 gap-3.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
           <div>
             <label
               htmlFor="filter-minPrice"
@@ -263,6 +343,7 @@ export default function SearchFilters({
               />
             </div>
           </div>
+
           <div>
             <label
               htmlFor="filter-maxPrice"
@@ -289,60 +370,42 @@ export default function SearchFilters({
               />
             </div>
           </div>
-        </div>
 
-        <div>
-          <label
-            htmlFor="filter-fromDate"
-            className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
-          >
-            From Date
-          </label>
-          <input
-            id="filter-fromDate"
-            name="fromDate"
-            type="date"
-            value={filters.fromDate}
-            onChange={handleChange}
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
-          />
-        </div>
+          <div>
+            <label
+              htmlFor="filter-fromDate"
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
+              From Date
+            </label>
+            <input
+              id="filter-fromDate"
+              name="fromDate"
+              type="date"
+              value={filters.fromDate}
+              onChange={handleChange}
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+            />
+          </div>
 
-        <div>
-          <label
-            htmlFor="filter-toDate"
-            className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
-          >
-            To Date
-          </label>
-          <input
-            id="filter-toDate"
-            name="toDate"
-            type="date"
-            value={filters.toDate}
-            onChange={handleChange}
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
-          />
+          <div>
+            <label
+              htmlFor="filter-toDate"
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            >
+              To Date
+            </label>
+            <input
+              id="filter-toDate"
+              name="toDate"
+              type="date"
+              value={filters.toDate}
+              onChange={handleChange}
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+            />
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-end gap-2.5 md:col-span-2">
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex-1 rounded-xl bg-violet-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
-          >
-            Apply Filters
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleClear}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
+      )}
 
       {activeEntries.length > 0 && (
         <div

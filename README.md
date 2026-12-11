@@ -233,8 +233,8 @@ npm run build
 ```
 
 Verified result:
-- **Test Files:** `5 passed (5)`
-- **Tests:** `13 passed (13)` (covering registration/login validation, event search/filters, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total navigation to seat selection, `SeatSelectionPage` legend/category prices/exact seat count enforcement/hold-release/confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` overview KPIs, Seat Management, Booking Management, and Analytics panels).
+- **Test Files:** `6 passed (6)`
+- **Tests:** `18 passed (18)` (covering registration/login validation, StagePass homepage hero banner, category shortcuts, simplified 3-field search + collapsible Advanced Filters, 6-option sorting, seat availability indicators/sold-out disabled states, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total navigation to seat selection, `SeatSelectionPage` legend/category prices/exact seat count enforcement/hold-release/confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` overview KPIs, Seat Management, Booking Management, and Analytics panels).
 - **Production Build:** `vite build` succeeded cleanly (`74 modules transformed`).
 
 ---
@@ -273,7 +273,7 @@ Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`)
 ### How Generated Code Was Reviewed & Verified
 - Reviewed all Mongoose schemas, compound unique indexes (`{ showtime: 1, seatNumber: 1 }`), Zod schemas, conditional atomic updates, transaction handlers, and React components for security and correctness.
 - Kept real credentials strictly in gitignored `backend/.env` and clean placeholders in `backend/.env.example`.
-- Executed `cd backend; npm test` (**17 files / 81 tests passed**), `cd frontend; npm test` (**5 files / 13 tests passed**), `cd frontend; npm run build` (`vite build`, **74 modules transformed**), idempotent `npm run seed:movies`, and live localhost E2E verification (`http://localhost:5000` + `http://localhost:5173` against MongoDB Atlas) covering concurrent seat holds (`409 Conflict`), server price calculation, booking confirmation, seat restoration on cancel, legacy `POST /api/events/:id/book`, and admin seat block/unblock/bookings/analytics.
+- Executed `cd backend; npm test` (**17 files / 81 tests passed**), `cd frontend; npm test` (**6 files / 18 tests passed**), `cd frontend; npm run build` (`vite build`, **74 modules transformed**), idempotent `npm run seed:movies`, and live localhost E2E verification (`http://localhost:5000` + `http://localhost:5173` against MongoDB Atlas) covering concurrent seat holds (`409 Conflict`), server price calculation, booking confirmation, seat restoration on cancel, legacy `POST /api/events/:id/book`, and admin seat block/unblock/bookings/analytics.
 
 ### Impact on Development Workflow
 - Accelerated boilerplate, test case brainstorming, and documentation while keeping strict TDD discipline and manual verification at every stage.

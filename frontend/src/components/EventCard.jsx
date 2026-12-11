@@ -70,7 +70,13 @@ export default function EventCard({ event }) {
     event.totalSeats
   );
   const soldOut = availability.available <= 0;
-  const subMeta = [event.language, event.genre].filter(Boolean).join(' · ');
+  const distinctGenre =
+    event.genre &&
+    event.genre.trim().toLowerCase() !==
+      (event.category || '').trim().toLowerCase()
+      ? event.genre
+      : '';
+  const subMeta = [event.language, distinctGenre].filter(Boolean).join(' · ');
 
   return (
     <article className="group flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-200 hover:shadow-md">
