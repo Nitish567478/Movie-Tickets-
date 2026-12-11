@@ -1,0 +1,142 @@
+import { z } from 'zod';
+import { EVENT_CATEGORIES } from '../models/Event.js';
+
+export const MAX_PAGE_LIMIT = 50;
+export const DEFAULT_PAGE_LIMIT = 10;
+
+export function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const categorySchema = z.preprocess(
+  (val) => (typeof val === 'string' ? val.trim().toLowerCase() : val),
+  z.enum(EVENT_CATEGORIES, {
+    errorMap: () => ({
+      message: `Category must be one of: ${EVENT_CATEGORIES.join(', ')}`,
+    }),
+  })
+);
+
+const isoTimestampSchema = z
+  .string({ required_error: 'startsAt is required' })
+  .datetime({
+    offset: true,
+    message: 'startsAt must be a valid ISO 8601 timestamp with timezone',
+  })
+  .transform((val) => new Date(val));
+
+const optionalQueryDateSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((val) => !Number.isNaN(Date.parse(val)), {
+    message: 'Invalid date format',
+  })
+  .transform((val) => new Date(val));
+
+const baseEventFields = {
+  eventCode: z
+    .string({ required_error: 'eventCode is required' })
+    .trim()
+    .min(1, 'eventCode is required')
+    .max(50, 'eventCode must be at most 50 characters')
+    .transform((val) => val.toUpperCase()),
+  name: z
+    .string({ required_error: 'name is required' })
+    .trim()
+    .min(1, 'name is required')
+    .max(150, 'name must be at most 150 characters'),
+  venue: z
+    .string({ required_error: 'venue is required' })
+    .trim()
+    .min(1, 'venue is required')
+    .max(150, 'venue must be at most 150 characters'),
+  category: categorySchema,
+  startsAt: isoTimestampSchema,
+  ticketPrice: z
+    .number({
+      required_error: 'ticketPrice is required',
+      invalid_type_error: 'ticketPrice must be a number',
+    })
+    .finite('ticketPrice must be a finite number')
+    .min(0, 'ticketPrice cannot be negative'),
+  availableSeats: z
+    .number({
+      required_error: 'availableSeats is required',
+      invalid_type_error: 'availableSeats must be a whole number',
+    })
+    .int('availableSeats must be a whole number')
+    .min(0, 'availableSeats cannot be negative'),
+};
+
+export const createEventSchema = z.object(baseEventFields).strip();
+
+export const updateEventSchema = z
+  .object(baseEventFields)
+  .partial()
+  .strip()
+  .refine((obj) => Object.keys(obj).length > 0, {
+    message: 'At least one updatable field must be provided',
+  });
+
+export const paginationQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(DEFAULT_PAGE_LIMIT),
+  })
+  .strip();
+
+export const searchEventsQuerySchema = z
+  .object({
+    name: z.string().trim().max(100).optional(),
+    venue: z.string().trim().max(100).optional(),
+    category: z.preprocess(
+      (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+      categorySchema.optional()
+    ),
+    fromDate: optionalQueryDateSchema.optional(),
+    toDate: optionalQueryDateSchema.optional(),
+    minPrice: z.coerce.number().finite().min(0).optional(),
+    maxPrice: z.coerce.number().finite().min(0).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(DEFAULT_PAGE_LIMIT),
+  })
+  .strip()
+  .superRefine((data, ctx) => {
+    if (
+      data.minPrice !== undefined &&
+      data.maxPrice !== undefined &&
+      data.minPrice > data.maxPrice
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minPrice'],
+        message: 'minPrice cannot be greater than maxPrice',
+      });
+    }
+    if (data.fromDate && data.toDate && data.fromDate > data.toDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['fromDate'],
+        message: 'fromDate cannot be after toDate',
+      });
+    }
+  });
+
+export const addSeatsSchema = z
+  .object({
+    seats: z
+      .number({
+        required_error: 'seats is required',
+        invalid_type_error: 'seats must be a whole number',
+      })
+      .int('seats must be a whole number')
+      .min(1, 'seats must be at least 1'),
+  })
+  .strip();
+
+export const eventIdParamSchema = z
+  .object({
+    id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid event ID format'),
+  })
+  .strip();
