@@ -1,67 +1,63 @@
-# StagePass — Event & Movie Ticket Booking System
+# StagePass — Event Ticket Booking System
 
-A full-stack **Event & Movie Ticket Booking System** with **Interactive Theatre Seat Selection**, **Temporary Seat Holds**, **Dynamic Category Pricing**, and **ACID MongoDB Transactions**, built incrementally using Test-Driven Development (TDD).
+A responsive, full-stack **Event Ticket Booking System** built incrementally using Test-Driven Development (TDD) for the Incubyte Software Craftsperson Apprentice Assessment.
 
 ---
 
-## Features
+## Project Overview & Features
 
-### User & Visitor Workflows
-- **Browse & Search Upcoming Events / Movies:** Filter by event name, venue, category (`movie`, `concert`, `conference`, `sports`, `theatre`, `other`), date range, and price range with pagination.
-- **Event Details Page:** View poster/image, description, venue, local date, showtime, duration, category price range, and seat availability before entering seat selection.
-- **Interactive Theatre Seat Selection (`/events/:eventId/seats`):**
-  - Realistic cinema grid with `SCREEN` header, row labels (`A`, `B`, ...), and `Left`, `Middle`, and `Right` aisle-separated sections.
-  - Configurable seat categories (`Front`, `Middle`, `Back`, `Corner`) with independent dynamic pricing.
-  - Distinct visual states & legend: **Available** (green), **Selected** (blue), **Booked** (red), and **Temporarily Held** (orange), plus hover/focus inspection tooltips.
-  - Temporary seat holds with configurable expiration (default 5 minutes) and configurable per-booking seat limit (default 10 seats).
-  - Live booking summary calculated from server-stored prices; backend recalculates and enforces authoritative totals on confirmation.
-- **My Bookings & Cancellation:** View confirmed and cancelled reservations (including seat numbers, categories, and per-seat price snapshots) and cancel eligible bookings before the event starts, restoring seats atomically in one transaction.
+### Public & Registered User Workflows
+- **Browse & Search Upcoming Events:** View upcoming events and movie screenings sorted chronologically, and filter by event name, venue, category (`movie`, `concert`, `conference`, `sports`, `theatre`, `other`), date range, and price range with pagination.
+- **Event Details & E-Commerce Quantity Selector (`[-] 1 [+]`):** View event details (poster image, description, venue, local date & showtime, duration, ticket price, total/available seats), select a ticket quantity from `1` up to the configurable limit (`10` default, capped at available seats), see the dynamic estimated total, and confirm bookings atomically.
+- **Authentication & Route Protection:** Secure registration (`role: 'user'` enforced server-side) and login with `bcryptjs` password hashing and JWT verification against MongoDB on protected routes.
+- **My Bookings & Cancellation:** View personal booking history (confirmed & cancelled, newest first) and cancel eligible bookings before the event starts, restoring seats once in a MongoDB transaction.
 
-### Admin Workflows
-- **Protected Admin Dashboard (`/admin`):** Create, edit, and delete events (blocked with `409 Conflict` when confirmed bookings exist), add seats, inspect live `Available` / `Booked` / `Temporarily Held` seat counts, configure theatre layouts (`rows`, `seatsPerRow`, `left/middle/right` sections, hold duration, max seats), and update category prices for future bookings without altering confirmed booking snapshots.
+### Admin Dashboard Workflows (`/admin`)
+- **Live Overview KPIs (Computed from MongoDB):** Total Events, Upcoming Events, Total Bookings, Confirmed Bookings, Cancelled Bookings, Total Tickets Sold, Available Tickets, and Confirmed Revenue, plus status & category distribution bars.
+- **Event Management:** Create, edit, search/filter, and delete eligible events (`409 Conflict` if confirmed bookings exist), and add seats to events (`POST /api/events/:id/add-seats`, updating both `availableSeats` and `totalSeats`).
+- **Booking Management & Recent Activity:** Inspect customer details, event info, ticket quantities, totals, statuses, and chronological activity (new events, bookings, cancellations, and inventory updates).
 
-### Security & Concurrency Guarantees
-- Passwords hashed with `bcryptjs` (`select: false` on `passwordHash`); public registration strictly enforces `role: 'user'`.
-- JWT authentication verified on every protected request against MongoDB (deleted users cannot reuse stale tokens).
-- `helmet`, explicit `CLIENT_URL` CORS allowlist, Zod input validation, escaped regex search filters, and safe error responses.
-- Multi-document MongoDB transactions (`session.withTransaction`) combined with conditional atomic updates prevent overselling, double holding, and double cancellation under concurrent requests.
+### Engineering & Concurrency Guarantees
+- Backend is the sole source of truth for authentication, authorization, inventory, booking totals, and statuses.
+- Multi-document MongoDB transactions (`session.withTransaction`) paired with conditional atomic updates (`availableSeats >= tickets`) prevent overselling and double cancellations under concurrent requests.
+- `helmet`, explicit `CLIENT_URL` CORS allowlist, Zod request validation, escaped regex search filters, and safe error handling.
 
 ---
 
 ## Technology Stack
 
-- **Backend:** Node.js (v22 LTS), Express.js (ES modules), MongoDB + Mongoose, Zod, `jsonwebtoken`, `bcryptjs`, `helmet`, `cors`
-- **Frontend:** React 19, Vite, Tailwind CSS v4, React Router v7, native `fetch` API client
+- **Backend:** Node.js (v22+ LTS), Express.js (JavaScript, ES modules), MongoDB + Mongoose, Zod, `jsonwebtoken`, `bcryptjs`, `helmet`, `cors`
+- **Frontend:** React 19 (JavaScript), Vite, Tailwind CSS v4, React Router v7, native `fetch` client
 - **Testing:** Vitest, Supertest, `mongodb-memory-server` (isolated `MongoMemoryReplSet` test infrastructure only), React Testing Library, `@testing-library/user-event`, `jsdom`
 - **CI:** GitHub Actions (`.github/workflows/ci.yml`)
 
 ---
 
-## Project Architecture & Folder Structure
+## Architecture & Folder Structure
 
 ```text
 .
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                 # Automated backend & frontend CI checks
+│       └── ci.yml                 # Automated backend & frontend CI workflow
 ├── backend/
 │   ├── src/
 │   │   ├── config/database.js     # MongoDB Mongoose connection
-│   │   ├── models/                # User, Event, Seat, Booking schemas & indexes
-│   │   ├── repositories/          # Data access & conditional atomic queries
-│   │   ├── services/              # Business rules & transaction boundaries
-│   │   ├── controllers/           # HTTP request/response handlers
+│   │   ├── models/                # User, Event, Booking schemas & indexes
+│   │   ├── repositories/          # Data access & conditional atomic updates
+│   │   ├── services/              # Auth, Event, Booking, Admin business logic & transactions
+│   │   ├── controllers/           # HTTP request/response translation
 │   │   ├── routes/                # Express route definitions & middleware wiring
 │   │   ├── middleware/            # authenticate, authorizeAdmin, validateRequest, errorHandler
-│   │   ├── validators/            # Zod input schemas
+│   │   ├── validators/            # Zod request schemas
 │   │   ├── scripts/               # seedAdmin.js & seedMovies.js
 │   │   ├── utils/                 # ApiError, asyncHandler, runInTransaction
-│   │   ├── app.js                 # Express app configuration
+│   │   ├── app.js                 # Express app setup
 │   │   └── server.js              # Server entrypoint
 │   ├── tests/
 │   │   ├── helpers/testDb.js      # Isolated MongoMemoryReplSet test helper
 │   │   ├── unit/                  # Pure unit tests
-│   │   └── integration/           # Supertest API & concurrency integration tests
+│   │   └── integration/           # Supertest API, transaction & concurrency tests
 │   ├── .env.example
 │   ├── package.json
 │   └── vitest.config.js
@@ -69,16 +65,16 @@ A full-stack **Event & Movie Ticket Booking System** with **Interactive Theatre 
 │   ├── public/posters/            # Local movie poster images
 │   ├── src/
 │   │   ├── app/                   # App shell & React Router routes
-│   │   ├── components/            # Shared UI & seats/ components (SeatLayout, SeatRow, SeatButton, etc.)
+│   │   ├── components/            # Header, EventCard, SearchFilters, QuantitySelector, route guards
 │   │   ├── context/               # AuthContext (JWT session persistence via localStorage)
-│   │   ├── pages/                 # Events, EventDetails, SeatSelection, Login, Register, MyBookings, AdminDashboard
+│   │   ├── pages/                 # Events, EventDetails, Login, Register, MyBookings, AdminDashboard
 │   │   ├── services/              # fetch API client & endpoint wrappers
-│   │   └── utils/                 # Local timezone date/currency formatters
+│   │   └── utils/                 # Local timezone date & currency formatters
 │   ├── tests/                     # Vitest + React Testing Library interaction tests
 │   ├── .env.example
 │   ├── package.json
 │   └── vite.config.js
-├── prompts/                       # AI session prompt-history instructions & exports
+├── prompts/                       # AI prompt-history export instructions
 ├── .gitignore
 └── README.md
 ```
@@ -90,37 +86,32 @@ A full-stack **Event & Movie Ticket Booking System** with **Interactive Theatre 
 - **Node.js** v20+ (tested on Node.js v22.19.0) and **npm**
 - **MongoDB** configured as a replica-set-capable deployment:
   - **MongoDB Atlas** (`mongodb+srv://...`, replica set enabled by default), **or**
-  - **Local MongoDB replica set (`rs0`)** / Docker single-node replica set (required for multi-document ACID transactions).
+  - **Local MongoDB replica set (`rs0`)** / Docker single-node replica set (required for multi-document transactions).
 
 ---
 
 ## Database Setup (Replica Set Requirement)
 
-Because booking confirmation, seat holds, and cancellations update multiple documents atomically using MongoDB transactions, the database **must** support replica sets.
+Booking creation and cancellation modify both `Booking` and `Event` documents inside a MongoDB transaction. Therefore, `MONGODB_URI` must point to a replica-set-capable MongoDB deployment.
 
 ### Option A: MongoDB Atlas (Recommended)
 1. Create a free M0 cluster on [MongoDB Atlas](https://www.mongodb.com/atlas).
-2. Create a database user and allow your IP address in Network Access.
-3. Copy your `mongodb+srv://...` connection string into `backend/.env` as `MONGODB_URI` (include a database name such as `/event_ticket_booking?retryWrites=true&w=majority`).
+2. Create a database user and whitelist your IP address in Network Access.
+3. Put your `mongodb+srv://...` connection string in `backend/.env` as `MONGODB_URI` (including a database name like `/event_ticket_booking?retryWrites=true&w=majority`).
 
 ### Option B: Local Docker Single-Node Replica Set
 ```powershell
 docker run -d --name mongo-rs -p 27017:27017 mongo:8 --replSet rs0
 docker exec -it mongo-rs mongosh --eval "rs.initiate()"
 ```
-Then set `MONGODB_URI=mongodb://127.0.0.1:27017/event_ticket_booking?replicaSet=rs0` in `backend/.env`.
-
-### Option C: Local Windows MongoDB Replica Set
-1. Ensure MongoDB Server is installed and create a data directory (`C:\data\rs0`).
-2. Start `mongod` with `--replSet rs0 --dbpath C:\data\rs0 --port 27017`.
-3. Initialize once with `mongosh --eval "rs.initiate()"`.
+Set `MONGODB_URI=mongodb://127.0.0.1:27017/event_ticket_booking?replicaSet=rs0` in `backend/.env`.
 
 ---
 
 ## Environment Variables
 
 ### Backend (`backend/.env`)
-Copy `backend/.env.example` to `backend/.env` and fill in your real local values (never commit `.env`):
+Copy `backend/.env.example` to `backend/.env` and replace the placeholder values (never commit `.env`):
 
 ```env
 NODE_ENV=development
@@ -134,41 +125,42 @@ ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=replace_with_a_secure_local_password
 ```
 
-> `CLIENT_URL` supports comma-separated origins (for example `http://localhost:5173,http://localhost:5174`).
+> `CLIENT_URL` accepts comma-separated origins (e.g., `http://localhost:5173,http://localhost:5174`).
 
 ### Frontend (`frontend/.env`)
 Copy `frontend/.env.example` to `frontend/.env`:
 
 ```env
 VITE_API_BASE_URL=http://localhost:5000/api
+VITE_MAX_TICKETS_PER_BOOKING=10
 ```
 
 ---
 
-## Running the Project Locally
+## Local Development Instructions
 
-### 1. Backend Setup & Seed Data
+### 1. Backend Installation & Startup
 ```powershell
 cd backend
 npm install
 Copy-Item .env.example .env
-# Edit backend/.env with your MONGODB_URI, JWT_SECRET, and ADMIN_* values
+# Update backend/.env with your MongoDB URI, JWT_SECRET, and ADMIN_* credentials
 ```
 
-Seed the admin account and the 5 sample upcoming movies (with posters and 80-seat theatre layouts):
+Seed the admin account and 5 sample upcoming movies:
 ```powershell
 npm run seed:admin
 npm run seed:movies
 ```
 
-Start the backend API server:
+Start the backend server:
 ```powershell
 npm run dev
 ```
-The API runs at `http://localhost:5000` (health check: `GET http://localhost:5000/api/health`).
+Backend runs at `http://localhost:5000` (health check: `GET http://localhost:5000/api/health`).
 
-### 2. Frontend Setup
-Open a second terminal:
+### 2. Frontend Installation & Startup
+In a separate terminal:
 ```powershell
 cd frontend
 npm install
@@ -179,48 +171,43 @@ Open `http://localhost:5173` in your browser.
 
 ---
 
-## API Endpoints Summary
+## API Documentation
 
 All routes are prefixed with `/api`.
 
 | Method | Endpoint | Access | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/health` | Public | API health check |
-| `POST` | `/auth/register` | Public | Register a standard `user` account |
-| `POST` | `/auth/login` | Public | Log in and receive JWT |
-| `GET` | `/auth/me` | Authenticated | Get current authenticated user |
+| `POST` | `/auth/register` | Public | Register standard `user` account |
+| `POST` | `/auth/login` | Public | Authenticate user and return JWT |
+| `GET` | `/auth/me` | Authenticated | Return current authenticated user |
 | `GET` | `/events` | Public | List upcoming events (paginated, sorted ascending) |
-| `GET` | `/events/search` | Public | Search/filter upcoming events (`name`, `venue`, `category`, dates, price range) |
+| `GET` | `/events/search` | Public | Filter upcoming events (`name`, `venue`, `category`, `fromDate`, `toDate`, `minPrice`, `maxPrice`, `page`, `limit`) |
 | `GET` | `/events/:id` | Public | Get event details |
-| `POST` | `/events` | Admin | Create event (optional `seatConfig` builds seat grid) |
+| `POST` | `/events` | Admin | Create event |
 | `PUT` | `/events/:id` | Admin | Update event details |
-| `DELETE` | `/events/:id` | Admin | Delete event (`409` if confirmed bookings exist) |
-| `POST` | `/events/:id/add-seats` | Admin | Increment `availableSeats` |
-| `GET` | `/events/:eventId/seats` | Public | Fetch theatre seat layout, category prices, and live availability |
-| `POST` | `/events/:eventId/seats/hold` | Authenticated | Temporarily hold selected seats |
-| `DELETE` | `/events/:eventId/seats/hold` | Authenticated | Release the user's temporary seat holds |
-| `PUT` | `/events/:eventId/seat-layout` | Admin | Configure theatre layout & pricing (`409` if booked/held seats exist) |
-| `PATCH` | `/events/:eventId/seat-pricing` | Admin | Update category prices for future bookings only |
-| `POST` | `/events/:id/book` | Authenticated | Legacy quantity-based transactional ticket booking |
-| `POST` | `/bookings/confirm` | Authenticated | Confirm booking using valid held seats with server-recalculated total |
-| `GET` | `/bookings/me` | Authenticated | View own booking history (newest first, paginated) |
+| `DELETE` | `/events/:id` | Admin | Delete eligible event (`409` if confirmed bookings exist) |
+| `POST` | `/events/:id/add-seats` | Admin | Add seats (`availableSeats` & `totalSeats` incremented) |
+| `POST` | `/events/:id/book` | Authenticated | Book ticket quantity transactionally (`{ tickets }`) |
+| `GET` | `/bookings/me` | Authenticated | List own bookings (newest first, paginated) |
 | `POST` | `/bookings/:id/cancel` | Booking Owner | Cancel before event starts & restore seats transactionally |
+| `GET` | `/admin/dashboard` | Admin | Live DB stats, filtered events, populated bookings, category breakdown, recent activity |
 
 ---
 
-## Running Tests & Verification
+## Testing Commands & Actual Test Report
 
 ### Backend Tests
-Backend integration tests use `mongodb-memory-server` (`MongoMemoryReplSet`) strictly as isolated test infrastructure (runtime persistence always uses `MONGODB_URI`), unless `MONGODB_TEST_URI` is set.
+Backend integration tests use `mongodb-memory-server` (`MongoMemoryReplSet`) strictly as isolated test infrastructure (runtime application persistence uses real MongoDB via `MONGODB_URI`), unless `MONGODB_TEST_URI` is provided.
 
 ```powershell
 cd backend
 npm test
 ```
 
-Latest verified run:
-- **Test Files:** `15 passed (15)`
-- **Tests:** `79 passed (79)` (covering auth, role authorization, event CRUD/search/deletion policy, seat layout generation, hold expiration, concurrent double-booking prevention, transactional confirmation, rollback on failure, dynamic pricing snapshots, and cancellation seat restoration).
+Verified result:
+- **Test Files:** `14 passed (14)`
+- **Tests:** `70 passed (70)` (covering auth registration/login/JWT/admin role, event CRUD/search/totalSeats/deletion guard, transactional ticket booking, concurrency/rollback, price snapshot immutability, owner-only cancellation, and Admin Dashboard analytics).
 
 ### Frontend Tests & Build
 ```powershell
@@ -229,46 +216,48 @@ npm test
 npm run build
 ```
 
-Latest verified run:
+Verified result:
 - **Test Files:** `4 passed (4)`
-- **Tests:** `13 passed (13)` (covering registration/login validation, event search/filters, poster rendering, seat selection/deselection, booked/held states, category pricing, live totals, booking error refresh, confirmation, My Bookings cancellation, and admin controls).
-- **Production Build:** `vite build` succeeded cleanly (`dist/`).
+- **Tests:** `10 passed (10)` (covering registration/login validation, event search/filters, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total, booking confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` stats/bookings/activity/event creation/add-seats).
+- **Production Build:** `vite build` succeeded cleanly (`62 modules transformed`).
 
 ---
 
 ## Security & Design Trade-offs
 
-- **JWT Persistence (`localStorage`):** Stored under `stagepass_token` in `localStorage` and validated on load via `GET /api/auth/me`. While simple for an SPA, `localStorage` is readable by injected scripts if an XSS vulnerability exists; in production, migrating to `HttpOnly; Secure; SameSite=Strict` cookies with CSRF protection is recommended.
-- **Server Authority:** Client-supplied roles, user IDs, ticket prices, totals, and timestamps are always ignored or stripped; the backend computes all prices, holds, and state transitions inside MongoDB transactions.
+- **JWT Storage (`localStorage`):** Stored under `stagepass_token` in `localStorage` and validated on load via `GET /api/auth/me`. While convenient for a decoupled SPA, `localStorage` is exposed if an XSS vulnerability occurs; in production, migrating to `HttpOnly; Secure; SameSite=Strict` cookies with CSRF protection is recommended.
+- **Server-Side Authority:** Public registration ignores any client-supplied `role`; booking endpoints derive `user` from the verified JWT and calculate `totalPrice` from the database event price at booking time.
 
 ---
 
 ## Screenshots
 
-Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`) locally and capture screenshots of the live flows (Events Home, Search Filters, Event Details, Interactive Seat Selection, My Bookings, Admin Dashboard, and Validation/Error States) into `docs/screenshots/` before final submission.
+Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`) locally and save browser screenshots (Events Home, Search Filters, Event Details with `[-]`/`[+]` Quantity Selector, My Bookings, Admin Dashboard, Login/Register, and Validation Error states) in `docs/screenshots/`.
+
+---
+
+## Git Repository Information
+
+- Newly initialized repository for this assessment (first commit `ff857fa` dated `2026-12-11`).
+- Incremental test-first commit history on `master` with required `Co-authored-by: Antigravity <AI@users.noreply.github.com>` trailers on AI-assisted commits.
+- Complete AI conversation export instructions live in [prompts/README.md](file:///C:/Users/HP/OneDrive/Desktop/Movie%20Ticket/prompts/README.md).
 
 ---
 
 ## My AI Usage
 
 ### AI Tools Used
-- **Antigravity AI coding assistant** (with image generation for the 5 local movie poster artworks in `frontend/public/posters/`).
+- **Antigravity AI coding assistant** (plus image generation for the 5 movie poster assets in `frontend/public/posters/`).
 
-### How AI Assisted
-- **Planning & Architecture:** Structured the layered backend (`models` → `repositories` → `services` → `controllers` → `routes`), Mongoose transaction helper, and reusable React seat-selection component hierarchy (`SeatLayout`, `SeatRow`, `SeatButton`, `SeatLegend`, `SeatCategoryInfo`, `SeatSelectionSummary`, `BookingSummary`, `BookingConfirmation`).
-- **Test-Driven Development:** Helped draft unit and integration test suites (written and run in RED before implementing production modules), including concurrency race tests, hold expiration tests, transaction rollback tests, and React Testing Library interaction tests.
-- **Debugging & Troubleshooting:** Identified and fixed `mongodb-memory-server` Windows binary version caching (`8.0.4`), multi-origin CORS configuration (`5173`/`5174`), missing local `.env` setup, and test DOM query scoping.
-- **Media & Documentation:** Generated 5 theatrical movie poster artworks in `frontend/public/posters/` and drafted setup and API documentation.
+### How AI Tools Were Used
+- **Planning & Architecture:** Designed the Express/Mongoose layered backend (`models` → `repositories` → `services` → `controllers` → `routes`), transaction boundaries, and modular React UI components (`QuantitySelector`, `SearchFilters`, `EventCard`, `AdminDashboardPage`).
+- **TDD Implementation:** Drafted failing unit and integration tests before implementing production code across authentication, events, transactional booking/cancellation, admin analytics, and React Testing Library UI interactions.
+- **Scope Alignment & Refactoring:** When an intermediate turn explored a physical seat-map UI (`A1`, `B2`), inspected the codebase against the original Incubyte specification and removed the conflicting seat-map bloat in favor of the clean E-commerce `[-] 1 [+]` Ticket Quantity Selector and real-DB Admin Dashboard.
 
-### Suggestions Accepted, Modified, or Rejected
-- **Accepted:** Modular Express/Mongoose layering, `session.withTransaction` with conditional atomic updates, Zod input validation with regex escaping, and reusable seat-grid components.
-- **Modified:** Adjusted `SeatSelectionPage` to preserve unauthenticated browsing of seat layouts while prompting login when selecting/holding seats, and ensured `Event` price updates only affect `available` seats so confirmed `Booking` price snapshots remain immutable.
-- **Safety Corrections Applied:** When MongoDB Atlas credentials were temporarily entered into `backend/.env.example`, moved them to gitignored `backend/.env` and restored `backend/.env.example` to safe placeholders.
+### How Generated Code Was Reviewed & Verified
+- Reviewed all models, Zod schemas, atomic conditional updates, and React components for security (role enforcement, regex escaping, server-side totals, credential handling).
+- Moved Atlas credentials into gitignored `backend/.env` and restored `backend/.env.example` to safe placeholders.
+- Executed `cd backend; npm test` (**70/70 passed**), `cd frontend; npm test; npm run build` (**10/10 passed**, clean build), and verified live endpoints on `http://localhost:5000` against MongoDB Atlas.
 
-### Verification Performed by Developer
-- Executed all `79` backend Vitest unit/integration tests and all `13` frontend Vitest + React Testing Library tests plus `vite build` after code changes.
-- Seeded MongoDB Atlas with the admin account and 5 sample movies (`seed:admin`, `seed:movies`) and verified live API endpoints (`GET /api/events`, `GET /api/events/:id/seats`, concurrent `POST /seats/hold`, `POST /bookings/confirm`, `GET /api/bookings/me`, `POST /bookings/:id/cancel`) and CORS headers from `http://localhost:5173`.
-
-### Reflection on Benefits and Limitations
-- **Benefits:** Accelerated boilerplate scaffolding, edge-case test brainstorming, and consistent REST/React structure while keeping strict TDD discipline.
-- **Limitations:** Environment-specific details (local MongoDB binaries, Chrome remote debugging availability, Atlas network/credential handling) still required hands-on local verification and manual security review.
+### Impact on Development Workflow
+- Accelerated boilerplate, test case brainstorming, and documentation while keeping strict TDD discipline and manual verification at every stage.
