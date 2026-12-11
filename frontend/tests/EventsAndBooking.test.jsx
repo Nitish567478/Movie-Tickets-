@@ -6,12 +6,17 @@ import { AuthProvider } from '../src/context/AuthContext.jsx';
 import EventsPage from '../src/pages/EventsPage.jsx';
 import EventDetailsPage from '../src/pages/EventDetailsPage.jsx';
 import * as eventApi from '../src/services/eventApi.js';
+import * as bookingApi from '../src/services/bookingApi.js';
 import * as authApi from '../src/services/authApi.js';
 
 vi.mock('../src/services/eventApi.js', () => ({
   fetchUpcomingEvents: vi.fn(),
   searchEvents: vi.fn(),
   fetchEventById: vi.fn(),
+}));
+
+vi.mock('../src/services/bookingApi.js', () => ({
+  createBooking: vi.fn(),
 }));
 
 vi.mock('../src/services/authApi.js', () => ({
@@ -81,7 +86,7 @@ describe('EventsPage and EventDetailsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('disables Confirm Booking button when event is sold out or already started', async () => {
+  it('disables Book button when event is sold out or already started', async () => {
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e-sold',
       eventCode: 'SOLD-1',
@@ -134,22 +139,42 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(startedBtn).toBeDisabled();
   });
 
-  it('displays description, duration, and navigates to seat selection page on Confirm Booking click', async () => {
+  it('allows authenticated user to adjust quantity with plus/minus controls, see dynamic total, and book tickets', async () => {
     const user = userEvent.setup();
+    window.localStorage.setItem('stagepass_token', 'fake-jwt');
+    window.localStorage.setItem(
+      'stagepass_user',
+      JSON.stringify({ id: 'u1', name: 'Aarav', email: 'a@b.com', role: 'user' })
+    );
+    authApi.fetchCurrentUser.mockResolvedValueOnce({
+      id: 'u1',
+      name: 'Aarav',
+      email: 'a@b.com',
+      role: 'user',
+    });
+
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e1',
       eventCode: 'CON-1',
       name: 'Rock Concert',
-      description: 'An unforgettable night of live rock music.',
+      description: 'Live rock show.',
       venue: 'Arena',
       category: 'concert',
       startsAt: futureDate,
-      durationMinutes: 135,
+      durationMinutes: 120,
       ticketPrice: 400,
-      availableSeats: 80,
-      seatConfig: {
-        categoryPrices: { front: 400, middle: 600, back: 500, corner: 450 },
+      totalSeats: 10,
+      availableSeats: 10,
+    });
+
+    bookingApi.createBooking.mockResolvedValueOnce({
+      booking: {
+        _id: 'b1',
+        tickets: 3,
+        totalPrice: 1200,
+        status: 'confirmed',
       },
+      availableSeats: 7,
     });
 
     render(
@@ -157,26 +182,36 @@ describe('EventsPage and EventDetailsPage', () => {
         <AuthProvider>
           <Routes>
             <Route path="/events/:id" element={<EventDetailsPage />} />
-            <Route
-              path="/events/:eventId/seats"
-              element={<div>Seat Selection Page Loaded</div>}
-            />
           </Routes>
         </AuthProvider>
       </MemoryRouter>
     );
 
-    expect(
-      await screen.findByText(/unforgettable night of live rock music/i)
-    ).toBeInTheDocument();
-    expect(screen.getByText(/135 mins/i)).toBeInTheDocument();
+    const minusBtn = await screen.findByRole('button', {
+      name: /decrease ticket quantity/i,
+    });
+    const plusBtn = screen.getByRole('button', {
+      name: /increase ticket quantity/i,
+    });
 
-    await user.click(
-      screen.getByRole('button', { name: /confirm booking/i })
-    );
+    expect(screen.getByTestId('ticket-quantity-value')).toHaveTextContent('1');
+    expect(minusBtn).toBeDisabled();
+    expect(screen.getByTestId('estimated-total')).toHaveTextContent('400');
 
-    expect(
-      await screen.findByText('Seat Selection Page Loaded')
-    ).toBeInTheDocument();
+    await user.click(plusBtn);
+    await user.click(plusBtn);
+
+    expect(screen.getByTestId('ticket-quantity-value')).toHaveTextContent('3');
+    expect(minusBtn).not.toBeDisabled();
+    expect(screen.getByTestId('estimated-total')).toHaveTextContent('1,200');
+
+    await user.click(screen.getByRole('button', { name: /confirm booking/i }));
+
+    await waitFor(() => {
+      expect(bookingApi.createBooking).toHaveBeenCalledWith('e1', 3);
+    });
+
+    expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
+    expect(screen.getByText(/7 seats available/i)).toBeInTheDocument();
   });
 });
