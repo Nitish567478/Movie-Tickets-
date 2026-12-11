@@ -77,6 +77,7 @@ describe('Events API integration tests', () => {
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
       expect(res.body.data.event.eventCode).toBe('MUSIC-2027-001');
+      expect(res.body.data.event.totalSeats).toBe(200);
       expect(res.body.data.event.availableSeats).toBe(200);
     });
 
@@ -157,6 +158,7 @@ describe('Events API integration tests', () => {
           category: 'concert',
           startsAt: new Date(pastIso(2)),
           ticketPrice: 200,
+          totalSeats: 50,
           availableSeats: 50,
         },
         {
@@ -166,6 +168,7 @@ describe('Events API integration tests', () => {
           category: 'sports',
           startsAt: new Date(futureIso(20)),
           ticketPrice: 400,
+          totalSeats: 100,
           availableSeats: 100,
         },
         {
@@ -175,6 +178,7 @@ describe('Events API integration tests', () => {
           category: 'concert',
           startsAt: new Date(futureIso(5)),
           ticketPrice: 300,
+          totalSeats: 80,
           availableSeats: 80,
         },
       ]);
@@ -337,6 +341,7 @@ describe('Events API integration tests', () => {
         category: 'sports',
         startsAt: new Date(futureIso(8)),
         ticketPrice: 150,
+        totalSeats: 40,
         availableSeats: 40,
       });
 
@@ -358,6 +363,7 @@ describe('Events API integration tests', () => {
         .send({ seats: 25 });
       expect(okRes.status).toBe(200);
       expect(okRes.body.data.event.availableSeats).toBe(65);
+      expect(okRes.body.data.event.totalSeats).toBe(65);
     });
 
     it('deletes event with no confirmed bookings as admin and forbids normal user', async () => {
