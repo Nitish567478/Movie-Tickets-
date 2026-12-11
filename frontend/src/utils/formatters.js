@@ -9,6 +9,26 @@ export function formatDateTime(isoString) {
   }).format(date);
 }
 
+export function formatDateOnly(isoString) {
+  if (!isoString) return 'Date unavailable';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+  }).format(date);
+}
+
+export function formatTimeOnly(isoString) {
+  if (!isoString) return 'Time unavailable';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Time unavailable';
+
+  return new Intl.DateTimeFormat(undefined, {
+    timeStyle: 'short',
+  }).format(date);
+}
+
 export function formatCurrency(amount) {
   if (typeof amount !== 'number' || Number.isNaN(amount)) return '₹0';
   return new Intl.NumberFormat('en-IN', {

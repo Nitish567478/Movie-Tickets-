@@ -7,6 +7,13 @@ export async function createBooking(eventId, tickets) {
   });
 }
 
+export async function confirmSeatBooking(eventId, seatIds) {
+  return apiRequest('/bookings/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ eventId, seatIds }),
+  });
+}
+
 export async function fetchMyBookings({ page = 1, limit = 10 } = {}) {
   return apiRequest(`/bookings/me?page=${page}&limit=${limit}`);
 }

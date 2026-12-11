@@ -132,6 +132,19 @@ export default function MyBookingsPage() {
                     <p className="text-sm text-slate-700">
                       Event time: {formatDateTime(startsAt)}
                     </p>
+                    {booking.seats && booking.seats.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {booking.seats.map((seat) => (
+                          <span
+                            key={seat.seatNumber}
+                            className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700"
+                          >
+                            {seat.seatNumber} ({seat.category} ·{' '}
+                            {formatCurrency(seat.priceAtBooking)})
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="text-left sm:text-right">

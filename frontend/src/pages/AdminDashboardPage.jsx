@@ -5,8 +5,11 @@ import {
   addSeatsToEvent,
   createEvent,
   deleteEvent,
+  fetchEventSeats,
   fetchUpcomingEvents,
   updateEvent,
+  updateEventSeatLayout,
+  updateEventSeatPricing,
 } from '../services/eventApi.js';
 import {
   formatCurrency,
@@ -17,12 +20,28 @@ import {
 const EMPTY_FORM = {
   eventCode: '',
   name: '',
+  description: '',
   venue: '',
   category: 'movie',
   startsAt: '',
+  durationMinutes: '',
   ticketPrice: '0',
-  availableSeats: '100',
+  availableSeats: '80',
   imageUrl: '',
+};
+
+const DEFAULT_SEAT_MANAGER = {
+  rows: 8,
+  seatsPerRow: 10,
+  left: 2,
+  middle: 6,
+  right: 2,
+  front: 150,
+  middlePrice: 250,
+  back: 200,
+  corner: 180,
+  maxSeatsPerBooking: 10,
+  holdDurationMinutes: 5,
 };
 
 export default function AdminDashboardPage() {
@@ -38,6 +57,12 @@ export default function AdminDashboardPage() {
   const [seatInputs, setSeatInputs] = useState({});
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [busyEventId, setBusyEventId] = useState(null);
+
+  const [managedEvent, setManagedEvent] = useState(null);
+  const [seatSummary, setSeatSummary] = useState(null);
+  const [seatManagerForm, setSeatManagerForm] = useState(DEFAULT_SEAT_MANAGER);
+  const [seatManagerLoading, setSeatManagerLoading] = useState(false);
+  const [seatManagerSaving, setSeatManagerSaving] = useState(false);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -71,9 +96,11 @@ export default function AdminDashboardPage() {
     setForm({
       eventCode: event.eventCode,
       name: event.name,
+      description: event.description || '',
       venue: event.venue,
       category: event.category,
       startsAt: toLocalDateTimeInputValue(event.startsAt),
+      durationMinutes: event.durationMinutes ? String(event.durationMinutes) : '',
       ticketPrice: String(event.ticketPrice),
       availableSeats: String(event.availableSeats),
       imageUrl: event.imageUrl || '',
@@ -101,9 +128,11 @@ export default function AdminDashboardPage() {
     const payload = {
       eventCode: form.eventCode.trim(),
       name: form.name.trim(),
+      description: form.description.trim(),
       venue: form.venue.trim(),
       category: form.category,
       startsAt: parsedDate.toISOString(),
+      durationMinutes: form.durationMinutes ? Number(form.durationMinutes) : null,
       ticketPrice: Number(form.ticketPrice),
       availableSeats: Number(form.availableSeats),
       imageUrl: form.imageUrl.trim(),
@@ -162,6 +191,9 @@ export default function AdminDashboardPage() {
     try {
       await deleteEvent(eventId);
       setEvents((prev) => prev.filter((item) => item._id !== eventId));
+      if (managedEvent?._id === eventId) {
+        setManagedEvent(null);
+      }
       setPendingDeleteId(null);
       setSuccess('Event deleted successfully.');
     } catch (err) {
@@ -172,12 +204,109 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleOpenSeatManager = async (ev) => {
+    setError('');
+    setSuccess('');
+    setManagedEvent(ev);
+    setSeatManagerLoading(true);
+    try {
+      const data = await fetchEventSeats(ev._id);
+      const cfg = data.seatConfig || {};
+      setSeatSummary(data.summary);
+      setSeatManagerForm({
+        rows: cfg.rows ?? 8,
+        seatsPerRow: cfg.seatsPerRow ?? 10,
+        left: cfg.sections?.left ?? 2,
+        middle: cfg.sections?.middle ?? 6,
+        right: cfg.sections?.right ?? 2,
+        front: cfg.categoryPrices?.front ?? ev.ticketPrice ?? 150,
+        middlePrice: cfg.categoryPrices?.middle ?? ev.ticketPrice ?? 250,
+        back: cfg.categoryPrices?.back ?? ev.ticketPrice ?? 200,
+        corner: cfg.categoryPrices?.corner ?? ev.ticketPrice ?? 180,
+        maxSeatsPerBooking: cfg.maxSeatsPerBooking ?? 10,
+        holdDurationMinutes: cfg.holdDurationMinutes ?? 5,
+      });
+    } catch (err) {
+      setError(err.message || 'Unable to load seat layout for event.');
+    } finally {
+      setSeatManagerLoading(false);
+    }
+  };
+
+  const handleSeatManagerChange = (e) => {
+    const { name, value } = e.target;
+    setSeatManagerForm((prev) => ({ ...prev, [name]: Number(value) }));
+  };
+
+  const handleSaveSeatLayout = async (e) => {
+    e.preventDefault();
+    if (!managedEvent) return;
+    setError('');
+    setSuccess('');
+    setSeatManagerSaving(true);
+    try {
+      const res = await updateEventSeatLayout(managedEvent._id, {
+        rows: Number(seatManagerForm.rows),
+        seatsPerRow: Number(seatManagerForm.seatsPerRow),
+        sections: {
+          left: Number(seatManagerForm.left),
+          middle: Number(seatManagerForm.middle),
+          right: Number(seatManagerForm.right),
+        },
+        categoryPrices: {
+          front: Number(seatManagerForm.front),
+          middle: Number(seatManagerForm.middlePrice),
+          back: Number(seatManagerForm.back),
+          corner: Number(seatManagerForm.corner),
+        },
+        maxSeatsPerBooking: Number(seatManagerForm.maxSeatsPerBooking),
+        holdDurationMinutes: Number(seatManagerForm.holdDurationMinutes),
+      });
+      setSeatSummary(res.summary);
+      setEvents((prev) =>
+        prev.map((item) => (item._id === managedEvent._id ? res.event : item))
+      );
+      setSuccess(`Updated seating layout for ${managedEvent.eventCode}.`);
+    } catch (err) {
+      setError(err.message || 'Failed to update seating layout.');
+    } finally {
+      setSeatManagerSaving(false);
+    }
+  };
+
+  const handleUpdatePricesOnly = async () => {
+    if (!managedEvent) return;
+    setError('');
+    setSuccess('');
+    setSeatManagerSaving(true);
+    try {
+      const res = await updateEventSeatPricing(managedEvent._id, {
+        front: Number(seatManagerForm.front),
+        middle: Number(seatManagerForm.middlePrice),
+        back: Number(seatManagerForm.back),
+        corner: Number(seatManagerForm.corner),
+      });
+      setSeatSummary(res.summary);
+      setEvents((prev) =>
+        prev.map((item) => (item._id === managedEvent._id ? res.event : item))
+      );
+      setSuccess(
+        `Updated future category prices for ${managedEvent.eventCode} without altering confirmed bookings.`
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to update category prices.');
+    } finally {
+      setSeatManagerSaving(false);
+    }
+  };
+
   return (
     <section className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Create, edit, delete events, and manage seat inventory.
+          Create, edit, delete events, and configure theatre seat layouts and
+          dynamic category pricing.
         </p>
       </div>
 
@@ -350,7 +479,27 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div>
+            <label
+              htmlFor="admin-durationMinutes"
+              className="block text-sm font-medium text-slate-700"
+            >
+              Duration (mins, optional)
+            </label>
+            <input
+              id="admin-durationMinutes"
+              name="durationMinutes"
+              type="number"
+              min="1"
+              step="1"
+              value={form.durationMinutes}
+              onChange={handleFormChange}
+              placeholder="140"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
             <label
               htmlFor="admin-imageUrl"
               className="block text-sm font-medium text-slate-700"
@@ -363,7 +512,25 @@ export default function AdminDashboardPage() {
               type="text"
               value={form.imageUrl}
               onChange={handleFormChange}
-              placeholder="/posters/spider-verse.png or https://..."
+              placeholder="/posters/spider-verse.jpg or https://..."
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label
+              htmlFor="admin-description"
+              className="block text-sm font-medium text-slate-700"
+            >
+              Description (optional)
+            </label>
+            <textarea
+              id="admin-description"
+              name="description"
+              rows={2}
+              value={form.description}
+              onChange={handleFormChange}
+              placeholder="Short summary of the event or movie screening..."
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
             />
           </div>
@@ -401,7 +568,7 @@ export default function AdminDashboardPage() {
                   <th className="py-3 pr-4">Code</th>
                   <th className="py-3 pr-4">Event</th>
                   <th className="py-3 pr-4">Starts At</th>
-                  <th className="py-3 pr-4">Price</th>
+                  <th className="py-3 pr-4">Base Price</th>
                   <th className="py-3 pr-4">Seats</th>
                   <th className="py-3 pr-4">Add Seats</th>
                   <th className="py-3 text-right">Actions</th>
@@ -416,7 +583,8 @@ export default function AdminDashboardPage() {
                     <td className="py-3 pr-4">
                       <p className="font-semibold text-slate-900">{ev.name}</p>
                       <p className="text-xs text-slate-500">
-                        {ev.venue} · <span className="capitalize">{ev.category}</span>
+                        {ev.venue} ·{' '}
+                        <span className="capitalize">{ev.category}</span>
                       </p>
                     </td>
                     <td className="py-3 pr-4 text-slate-700">
@@ -475,7 +643,14 @@ export default function AdminDashboardPage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSeatManager(ev)}
+                            className="rounded-md border border-indigo-300 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                          >
+                            Seats &amp; Pricing
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleEditSelect(ev)}
@@ -500,6 +675,284 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </div>
+
+      {managedEvent && (
+        <div className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Theatre Seat Layout &amp; Pricing — {managedEvent.name}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Configure rows, section sizes, and category prices. Confirmed
+                bookings retain their original price snapshot.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setManagedEvent(null)}
+              className="text-sm font-medium text-slate-600 underline hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+
+          {seatManagerLoading ? (
+            <LoadingState message="Loading seat layout stats..." />
+          ) : (
+            <>
+              {seatSummary && (
+                <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-lg bg-slate-50 p-3 text-center">
+                    <p className="text-xs text-slate-500">Total Seats</p>
+                    <p className="text-lg font-bold text-slate-900">
+                      {seatSummary.totalSeats}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-emerald-50 p-3 text-center">
+                    <p className="text-xs text-emerald-700">Available</p>
+                    <p className="text-lg font-bold text-emerald-800">
+                      {seatSummary.availableCount}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 p-3 text-center">
+                    <p className="text-xs text-rose-700">Booked</p>
+                    <p className="text-lg font-bold text-rose-800">
+                      {seatSummary.bookedCount}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-amber-50 p-3 text-center">
+                    <p className="text-xs text-amber-700">Temporarily Held</p>
+                    <p className="text-lg font-bold text-amber-800">
+                      {seatSummary.heldCount}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveSeatLayout} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div>
+                    <label
+                      htmlFor="layout-rows"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Rows
+                    </label>
+                    <input
+                      id="layout-rows"
+                      name="rows"
+                      type="number"
+                      min="1"
+                      max="20"
+                      value={seatManagerForm.rows}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="layout-seatsPerRow"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Seats / Row
+                    </label>
+                    <input
+                      id="layout-seatsPerRow"
+                      name="seatsPerRow"
+                      type="number"
+                      min="3"
+                      max="26"
+                      value={seatManagerForm.seatsPerRow}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="layout-maxSeats"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Max / Booking
+                    </label>
+                    <input
+                      id="layout-maxSeats"
+                      name="maxSeatsPerBooking"
+                      type="number"
+                      min="1"
+                      max="20"
+                      value={seatManagerForm.maxSeatsPerBooking}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="layout-holdMinutes"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Hold (mins)
+                    </label>
+                    <input
+                      id="layout-holdMinutes"
+                      name="holdDurationMinutes"
+                      type="number"
+                      min="1"
+                      max="30"
+                      value={seatManagerForm.holdDurationMinutes}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-4">
+                  <div>
+                    <label
+                      htmlFor="layout-left"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Left Section Seats
+                    </label>
+                    <input
+                      id="layout-left"
+                      name="left"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.left}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="layout-middle"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Middle Section Seats
+                    </label>
+                    <input
+                      id="layout-middle"
+                      name="middle"
+                      type="number"
+                      min="1"
+                      value={seatManagerForm.middle}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="layout-right"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Right Section Seats
+                    </label>
+                    <input
+                      id="layout-right"
+                      name="right"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.right}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div>
+                    <label
+                      htmlFor="price-front"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Front Price (₹)
+                    </label>
+                    <input
+                      id="price-front"
+                      name="front"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.front}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="price-middle"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Middle Price (₹)
+                    </label>
+                    <input
+                      id="price-middle"
+                      name="middlePrice"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.middlePrice}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="price-back"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Back Price (₹)
+                    </label>
+                    <input
+                      id="price-back"
+                      name="back"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.back}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="price-corner"
+                      className="block text-xs font-semibold uppercase text-slate-600"
+                    >
+                      Corner Price (₹)
+                    </label>
+                    <input
+                      id="price-corner"
+                      name="corner"
+                      type="number"
+                      min="0"
+                      value={seatManagerForm.corner}
+                      onChange={handleSeatManagerChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button
+                    type="submit"
+                    disabled={seatManagerSaving}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    Save Layout &amp; Pricing
+                  </button>
+                  <button
+                    type="button"
+                    disabled={seatManagerSaving}
+                    onClick={handleUpdatePricesOnly}
+                    className="rounded-lg border border-indigo-600 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                  >
+                    Update Future Prices Only
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
