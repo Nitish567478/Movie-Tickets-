@@ -24,6 +24,10 @@ export async function fetchEventById(id) {
   return data.event;
 }
 
+export async function fetchEventShowtimes(eventId) {
+  return apiRequest(`/events/${eventId}/showtimes`);
+}
+
 export async function createEvent(eventPayload) {
   const data = await apiRequest('/events', {
     method: 'POST',
@@ -55,6 +59,58 @@ export async function addSeatsToEvent(id, seats) {
   return data.event;
 }
 
+export async function fetchShowtimeSeats(showtimeId) {
+  return apiRequest(`/showtimes/${showtimeId}/seats`);
+}
+
+export async function holdShowtimeSeats(showtimeId, seatIds) {
+  return apiRequest(`/showtimes/${showtimeId}/seats/hold`, {
+    method: 'POST',
+    body: JSON.stringify({ seatIds }),
+  });
+}
+
+export async function releaseShowtimeSeatHolds(showtimeId, seatIds = []) {
+  return apiRequest(`/showtimes/${showtimeId}/seats/hold`, {
+    method: 'DELETE',
+    body: JSON.stringify({ seatIds }),
+  });
+}
+
 export async function fetchAdminDashboard({ search = '', category = '' } = {}) {
   return apiRequest(`/admin/dashboard${buildQuery({ search, category })}`);
+}
+
+export async function fetchAdminSeats({ eventId = '', showtimeId = '' } = {}) {
+  return apiRequest(`/admin/seats${buildQuery({ eventId, showtimeId })}`);
+}
+
+export async function fetchAdminBookings(filters = {}) {
+  return apiRequest(`/admin/bookings${buildQuery(filters)}`);
+}
+
+export async function fetchAdminAnalytics() {
+  return apiRequest('/admin/analytics');
+}
+
+export async function blockAdminSeat(seatId) {
+  return apiRequest(`/admin/seats/${seatId}/block`, { method: 'PUT' });
+}
+
+export async function unblockAdminSeat(seatId) {
+  return apiRequest(`/admin/seats/${seatId}/unblock`, { method: 'PUT' });
+}
+
+export async function updateShowtimeLayout(showtimeId, layoutConfig) {
+  return apiRequest(`/admin/showtimes/${showtimeId}/layout`, {
+    method: 'PUT',
+    body: JSON.stringify(layoutConfig),
+  });
+}
+
+export async function updateShowtimePricing(showtimeId, categoryPrices) {
+  return apiRequest(`/admin/showtimes/${showtimeId}/pricing`, {
+    method: 'PATCH',
+    body: JSON.stringify({ categoryPrices }),
+  });
 }

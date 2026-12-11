@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import LoadingState from '../components/LoadingState.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
 import QuantitySelector from '../components/QuantitySelector.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
-import { fetchEventById } from '../services/eventApi.js';
-import { createBooking } from '../services/bookingApi.js';
+import {
+  fetchEventById,
+  fetchEventShowtimes,
+} from '../services/eventApi.js';
 import {
   formatCurrency,
   formatDateOnly,
@@ -18,28 +19,29 @@ const DEFAULT_MAX_TICKETS =
 export default function EventDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
-  const { isAuthenticated } = useAuth();
 
   const [event, setEvent] = useState(null);
+  const [showtimes, setShowtimes] = useState([]);
+  const [selectedShowtimeId, setSelectedShowtimeId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
   const [tickets, setTickets] = useState(1);
-  const [submitting, setSubmitting] = useState(false);
-  const [bookingError, setBookingError] = useState('');
-  const [confirmation, setConfirmation] = useState(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
-    fetchEventById(id)
-      .then((loaded) => {
-        if (active) {
-          setEvent(loaded);
-          setTickets(1);
+
+    Promise.all([fetchEventById(id), fetchEventShowtimes(id).catch(() => null)])
+      .then(([loadedEvent, showtimeData]) => {
+        if (!active) return;
+        setEvent(loadedEvent);
+        const list = showtimeData?.showtimes || [];
+        setShowtimes(list);
+        if (list.length > 0) {
+          setSelectedShowtimeId(list[0]._id);
         }
+        setTickets(1);
       })
       .catch((err) => {
         if (active) setError(err.message || 'Unable to load event details.');
@@ -73,57 +75,40 @@ export default function EventDetailsPage() {
 
   if (!event) return null;
 
-  const hasStarted = new Date(event.startsAt) <= new Date();
-  const soldOut = event.availableSeats <= 0;
+  const activeShowtime =
+    showtimes.find((s) => s._id === selectedShowtimeId) || showtimes[0] || null;
+
+  const startsAt = activeShowtime?.startsAt || event.startsAt;
+  const totalCapacity =
+    activeShowtime?.totalSeats ?? event.totalSeats ?? event.availableSeats;
+  const availableSeats =
+    activeShowtime?.availableSeats ?? event.availableSeats;
+  const bookedSeats = Math.max(0, totalCapacity - availableSeats);
+
+  const hasStarted = new Date(startsAt) <= new Date();
+  const soldOut = availableSeats <= 0;
   const maxSelectable = soldOut
     ? 1
-    : Math.min(DEFAULT_MAX_TICKETS, event.availableSeats);
+    : Math.min(DEFAULT_MAX_TICKETS, availableSeats);
 
-  const isValidQuantity =
-    !soldOut &&
-    Number.isInteger(tickets) &&
-    tickets >= 1 &&
-    tickets <= maxSelectable;
-
-  const estimatedTotal = isValidQuantity ? event.ticketPrice * tickets : 0;
-
-  const handleBook = async (e) => {
-    e.preventDefault();
-    setBookingError('');
-    setConfirmation(null);
-
-    if (!isAuthenticated) {
-      navigate('/login', { state: { from: location } });
-      return;
-    }
-
-    if (!isValidQuantity) {
-      setBookingError(
-        `Please select between 1 and ${maxSelectable} tickets.`
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const result = await createBooking(event._id, tickets);
-      setConfirmation(result.booking);
-      setEvent((prev) => ({
-        ...prev,
-        availableSeats: result.availableSeats,
-      }));
-      setTickets(1);
-    } catch (err) {
-      setBookingError(err.message || 'Booking failed. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const estimatedTotal = !soldOut ? event.ticketPrice * tickets : 0;
 
   let buttonLabel = 'Confirm Booking';
   if (hasStarted) buttonLabel = 'Event Started';
   else if (soldOut) buttonLabel = 'Sold Out';
-  else if (submitting) buttonLabel = 'Booking...';
+
+  const handleProceedToSeatSelection = (e) => {
+    e.preventDefault();
+    if (!activeShowtime || hasStarted || soldOut) return;
+
+    navigate(`/showtimes/${activeShowtime._id}/seats?tickets=${tickets}`, {
+      state: {
+        eventId: event._id,
+        showtimeId: activeShowtime._id,
+        requestedQuantity: tickets,
+      },
+    });
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -147,9 +132,21 @@ export default function EventDetailsPage() {
 
         <div className="p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold capitalize text-indigo-800">
-              {event.category}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold capitalize text-indigo-800">
+                {event.category}
+              </span>
+              {event.language && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  {event.language}
+                </span>
+              )}
+              {event.genre && (
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  {event.genre}
+                </span>
+              )}
+            </div>
             <span className="font-mono text-xs text-slate-500">
               Code: {event.eventCode}
             </span>
@@ -168,20 +165,33 @@ export default function EventDetailsPage() {
           <dl className="mt-6 grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-500">
-                Venue
+                Theatre / Venue
               </dt>
               <dd className="mt-1 text-sm font-medium text-slate-900">
-                {event.venue}
+                {activeShowtime?.theatreName || event.venue}
               </dd>
             </div>
+
+            {(activeShowtime?.theatreLocation || event.theatreLocation) && (
+              <div>
+                <dt className="text-xs font-semibold uppercase text-slate-500">
+                  Location
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {activeShowtime?.theatreLocation || event.theatreLocation}
+                </dd>
+              </div>
+            )}
+
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-500">
                 Date &amp; Showtime (Local)
               </dt>
               <dd className="mt-1 text-sm font-medium text-slate-900">
-                {formatDateOnly(event.startsAt)} · {formatTimeOnly(event.startsAt)}
+                {formatDateOnly(startsAt)} · {formatTimeOnly(startsAt)}
               </dd>
             </div>
+
             {event.durationMinutes && (
               <div>
                 <dt className="text-xs font-semibold uppercase text-slate-500">
@@ -192,47 +202,74 @@ export default function EventDetailsPage() {
                 </dd>
               </div>
             )}
+
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-500">
-                Ticket Price
+                Starting Ticket Price
               </dt>
               <dd className="mt-1 text-base font-bold text-slate-900">
                 {formatCurrency(event.ticketPrice)}
               </dd>
             </div>
+
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-500">
-                Availability
+                Theatre Capacity &amp; Seats
               </dt>
-              <dd
-                className={`mt-1 text-sm font-semibold ${
-                  soldOut ? 'text-rose-600' : 'text-emerald-700'
-                }`}
-              >
-                {soldOut
-                  ? 'Sold out (0 seats available)'
-                  : `${event.availableSeats} seats available`}
-                {event.totalSeats ? ` (of ${event.totalSeats} total)` : ''}
+              <dd className="mt-1 text-sm text-slate-800">
+                <span
+                  className={`font-semibold ${
+                    soldOut ? 'text-rose-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {availableSeats} available
+                </span>{' '}
+                · {bookedSeats} booked · {totalCapacity} total capacity
               </dd>
             </div>
           </dl>
 
-          <form onSubmit={handleBook} className="mt-6 space-y-4">
+          {showtimes.length > 1 && (
+            <div className="mt-4">
+              <label
+                htmlFor="select-showtime"
+                className="block text-sm font-semibold text-slate-700"
+              >
+                Select Showtime
+              </label>
+              <select
+                id="select-showtime"
+                value={selectedShowtimeId}
+                onChange={(e) => setSelectedShowtimeId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                {showtimes.map((st) => (
+                  <option key={st._id} value={st._id}>
+                    {st.theatreName} — {formatDateOnly(st.startsAt)}{' '}
+                    {formatTimeOnly(st.startsAt)} ({st.availableSeats} seats left)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <form
+            onSubmit={handleProceedToSeatSelection}
+            className="mt-6 space-y-4"
+          >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
               <QuantitySelector
                 value={tickets}
                 min={1}
                 max={maxSelectable}
-                disabled={hasStarted || soldOut || submitting}
-                onChange={(next) => {
-                  setTickets(next);
-                  setBookingError('');
-                }}
+                disabled={hasStarted || soldOut}
+                onChange={setTickets}
               />
 
               <div className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="text-xs font-medium text-slate-500">
-                  Estimated total (calculated authoritatively on server)
+                  Estimated base total (final price depends on selected seat
+                  categories)
                 </p>
                 <p
                   data-testid="estimated-total"
@@ -243,57 +280,9 @@ export default function EventDetailsPage() {
               </div>
             </div>
 
-            {!isAuthenticated && !hasStarted && !soldOut && (
-              <p className="text-sm text-slate-600">
-                You will be asked to{' '}
-                <Link
-                  to="/login"
-                  state={{ from: location }}
-                  className="font-semibold text-indigo-600 underline"
-                >
-                  log in
-                </Link>{' '}
-                or{' '}
-                <Link
-                  to="/register"
-                  state={{ from: location }}
-                  className="font-semibold text-indigo-600 underline"
-                >
-                  register
-                </Link>{' '}
-                to complete your booking.
-              </p>
-            )}
-
-            <ErrorMessage message={bookingError} />
-
-            {confirmation && (
-              <div
-                role="status"
-                className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-              >
-                <p className="font-semibold">Booking confirmed!</p>
-                <p className="mt-1">
-                  Reserved {confirmation.tickets} ticket(s) for{' '}
-                  {formatCurrency(confirmation.totalPrice)}.{' '}
-                  <Link
-                    to="/bookings"
-                    className="font-semibold underline hover:text-emerald-700"
-                  >
-                    View My Bookings
-                  </Link>
-                </p>
-              </div>
-            )}
-
             <button
               type="submit"
-              disabled={
-                hasStarted ||
-                soldOut ||
-                submitting ||
-                (isAuthenticated && !isValidQuantity)
-              }
+              disabled={hasStarted || soldOut || !activeShowtime}
               className="w-full rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto"
             >
               {buttonLabel}
