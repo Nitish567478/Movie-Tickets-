@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import EventsPage from '../pages/EventsPage.jsx';
 import EventDetailsPage from '../pages/EventDetailsPage.jsx';
 import LoginPage from '../pages/LoginPage.jsx';
@@ -29,6 +29,23 @@ export default function AppRoutes() {
           <AdminRoute>
             <AdminDashboardPage />
           </AdminRoute>
+        }
+      />
+      <Route
+        path="*"
+        element={
+          <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+            <h1 className="text-2xl font-bold text-slate-900">Page not found</h1>
+            <p className="mt-2 text-sm text-slate-600">
+              The page you requested does not exist.
+            </p>
+            <Link
+              to="/"
+              className="mt-5 inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Back to events
+            </Link>
+          </div>
         }
       />
     </Routes>

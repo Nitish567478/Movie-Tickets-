@@ -281,6 +281,12 @@ describe('Events API integration tests', () => {
         availableSeats: 60,
       });
 
+      const userUpdateRes = await request(app)
+        .put(`/api/events/${ev1._id}`)
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ name: 'Blocked Update' });
+      expect(userUpdateRes.status).toBe(403);
+
       const updateRes = await request(app)
         .put(`/api/events/${ev1._id}`)
         .set('Authorization', `Bearer ${adminToken}`)

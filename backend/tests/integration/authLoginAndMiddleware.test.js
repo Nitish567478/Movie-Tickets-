@@ -188,5 +188,35 @@ describe('Login and auth middleware', () => {
       expect(userRes.status).toBe(403);
       expect(adminRes.status).toBe(200);
     });
+
+    it('returns authenticated user profile on GET /api/auth/me and rejects unauthenticated requests', async () => {
+      const unauthRes = await request(app).get('/api/auth/me');
+      expect(unauthRes.status).toBe(401);
+
+      const passwordHash = await bcrypt.hash('StrongPassword123', 10);
+      const user = await User.create({
+        name: 'Session User',
+        email: 'session@example.com',
+        passwordHash,
+        role: 'user',
+      });
+      const token = jwt.sign(
+        { sub: user._id.toString(), role: 'user' },
+        process.env.JWT_SECRET,
+        { expiresIn: '1d' }
+      );
+
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.data.user).toEqual({
+        id: user._id.toString(),
+        name: 'Session User',
+        email: 'session@example.com',
+        role: 'user',
+      });
+    });
   });
 });
