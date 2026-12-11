@@ -1,7 +1,6 @@
 import { Link, Route, Routes } from 'react-router-dom';
 import EventsPage from '../pages/EventsPage.jsx';
 import EventDetailsPage from '../pages/EventDetailsPage.jsx';
-import SeatSelectionPage from '../pages/SeatSelectionPage.jsx';
 import LoginPage from '../pages/LoginPage.jsx';
 import RegisterPage from '../pages/RegisterPage.jsx';
 import MyBookingsPage from '../pages/MyBookingsPage.jsx';
@@ -14,7 +13,6 @@ export default function AppRoutes() {
     <Routes>
       <Route path="/" element={<EventsPage />} />
       <Route path="/events/:id" element={<EventDetailsPage />} />
-      <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route

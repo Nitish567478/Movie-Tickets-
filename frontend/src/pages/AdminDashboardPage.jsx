@@ -5,11 +5,8 @@ import {
   addSeatsToEvent,
   createEvent,
   deleteEvent,
-  fetchEventSeats,
-  fetchUpcomingEvents,
+  fetchAdminDashboard,
   updateEvent,
-  updateEventSeatLayout,
-  updateEventSeatPricing,
 } from '../services/eventApi.js';
 import {
   formatCurrency,
@@ -26,26 +23,29 @@ const EMPTY_FORM = {
   startsAt: '',
   durationMinutes: '',
   ticketPrice: '0',
-  availableSeats: '80',
+  availableSeats: '100',
   imageUrl: '',
 };
 
-const DEFAULT_SEAT_MANAGER = {
-  rows: 8,
-  seatsPerRow: 10,
-  left: 2,
-  middle: 6,
-  right: 2,
-  front: 150,
-  middlePrice: 250,
-  back: 200,
-  corner: 180,
-  maxSeatsPerBooking: 10,
-  holdDurationMinutes: 5,
-};
-
 export default function AdminDashboardPage() {
+  const [stats, setStats] = useState({
+    totalEvents: 0,
+    upcomingEvents: 0,
+    totalBookings: 0,
+    confirmedBookings: 0,
+    cancelledBookings: 0,
+    totalTicketsSold: 0,
+    availableTickets: 0,
+    totalRevenue: 0,
+  });
   const [events, setEvents] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [categoryBreakdown, setCategoryBreakdown] = useState([]);
+  const [recentActivity, setRecentActivity] = useState([]);
+
+  const [searchFilter, setSearchFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -58,28 +58,26 @@ export default function AdminDashboardPage() {
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [busyEventId, setBusyEventId] = useState(null);
 
-  const [managedEvent, setManagedEvent] = useState(null);
-  const [seatSummary, setSeatSummary] = useState(null);
-  const [seatManagerForm, setSeatManagerForm] = useState(DEFAULT_SEAT_MANAGER);
-  const [seatManagerLoading, setSeatManagerLoading] = useState(false);
-  const [seatManagerSaving, setSeatManagerSaving] = useState(false);
-
-  const loadEvents = useCallback(async () => {
+  const loadDashboard = useCallback(async (search = '', category = '') => {
     setLoading(true);
     setError('');
     try {
-      const data = await fetchUpcomingEvents({ page: 1, limit: 50 });
+      const data = await fetchAdminDashboard({ search, category });
+      if (data.stats) setStats(data.stats);
       setEvents(data.events || []);
+      setBookings(data.bookings || []);
+      setCategoryBreakdown(data.categoryBreakdown || []);
+      setRecentActivity(data.recentActivity || []);
     } catch (err) {
-      setError(err.message || 'Unable to load events.');
+      setError(err.message || 'Unable to load admin dashboard.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadEvents();
-  }, [loadEvents]);
+    loadDashboard('', '');
+  }, [loadDashboard]);
 
   const handleFormChange = (e) => {
     const { name, value } = e.target;
@@ -142,16 +140,13 @@ export default function AdminDashboardPage() {
     try {
       if (editingId) {
         const updated = await updateEvent(editingId, payload);
-        setEvents((prev) =>
-          prev.map((item) => (item._id === editingId ? updated : item))
-        );
         setSuccess(`Event ${updated.eventCode} updated.`);
       } else {
         const created = await createEvent(payload);
-        setEvents((prev) => [...prev, created]);
         setSuccess(`Event ${created.eventCode} created.`);
       }
       resetForm();
+      await loadDashboard(searchFilter, categoryFilter);
     } catch (err) {
       setError(err.message || 'Failed to save event.');
     } finally {
@@ -172,11 +167,9 @@ export default function AdminDashboardPage() {
     setSuccess('');
     try {
       const updated = await addSeatsToEvent(eventId, seats);
-      setEvents((prev) =>
-        prev.map((item) => (item._id === eventId ? updated : item))
-      );
       setSeatInputs((prev) => ({ ...prev, [eventId]: '' }));
       setSuccess(`Added ${seats} seat(s) to ${updated.eventCode}.`);
+      await loadDashboard(searchFilter, categoryFilter);
     } catch (err) {
       setError(err.message || 'Unable to add seats.');
     } finally {
@@ -190,12 +183,9 @@ export default function AdminDashboardPage() {
     setSuccess('');
     try {
       await deleteEvent(eventId);
-      setEvents((prev) => prev.filter((item) => item._id !== eventId));
-      if (managedEvent?._id === eventId) {
-        setManagedEvent(null);
-      }
       setPendingDeleteId(null);
       setSuccess('Event deleted successfully.');
+      await loadDashboard(searchFilter, categoryFilter);
     } catch (err) {
       setError(err.message || 'Unable to delete event.');
       setPendingDeleteId(null);
@@ -204,109 +194,23 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleOpenSeatManager = async (ev) => {
-    setError('');
-    setSuccess('');
-    setManagedEvent(ev);
-    setSeatManagerLoading(true);
-    try {
-      const data = await fetchEventSeats(ev._id);
-      const cfg = data.seatConfig || {};
-      setSeatSummary(data.summary);
-      setSeatManagerForm({
-        rows: cfg.rows ?? 8,
-        seatsPerRow: cfg.seatsPerRow ?? 10,
-        left: cfg.sections?.left ?? 2,
-        middle: cfg.sections?.middle ?? 6,
-        right: cfg.sections?.right ?? 2,
-        front: cfg.categoryPrices?.front ?? ev.ticketPrice ?? 150,
-        middlePrice: cfg.categoryPrices?.middle ?? ev.ticketPrice ?? 250,
-        back: cfg.categoryPrices?.back ?? ev.ticketPrice ?? 200,
-        corner: cfg.categoryPrices?.corner ?? ev.ticketPrice ?? 180,
-        maxSeatsPerBooking: cfg.maxSeatsPerBooking ?? 10,
-        holdDurationMinutes: cfg.holdDurationMinutes ?? 5,
-      });
-    } catch (err) {
-      setError(err.message || 'Unable to load seat layout for event.');
-    } finally {
-      setSeatManagerLoading(false);
-    }
-  };
-
-  const handleSeatManagerChange = (e) => {
-    const { name, value } = e.target;
-    setSeatManagerForm((prev) => ({ ...prev, [name]: Number(value) }));
-  };
-
-  const handleSaveSeatLayout = async (e) => {
+  const handleFilterSubmit = (e) => {
     e.preventDefault();
-    if (!managedEvent) return;
-    setError('');
-    setSuccess('');
-    setSeatManagerSaving(true);
-    try {
-      const res = await updateEventSeatLayout(managedEvent._id, {
-        rows: Number(seatManagerForm.rows),
-        seatsPerRow: Number(seatManagerForm.seatsPerRow),
-        sections: {
-          left: Number(seatManagerForm.left),
-          middle: Number(seatManagerForm.middle),
-          right: Number(seatManagerForm.right),
-        },
-        categoryPrices: {
-          front: Number(seatManagerForm.front),
-          middle: Number(seatManagerForm.middlePrice),
-          back: Number(seatManagerForm.back),
-          corner: Number(seatManagerForm.corner),
-        },
-        maxSeatsPerBooking: Number(seatManagerForm.maxSeatsPerBooking),
-        holdDurationMinutes: Number(seatManagerForm.holdDurationMinutes),
-      });
-      setSeatSummary(res.summary);
-      setEvents((prev) =>
-        prev.map((item) => (item._id === managedEvent._id ? res.event : item))
-      );
-      setSuccess(`Updated seating layout for ${managedEvent.eventCode}.`);
-    } catch (err) {
-      setError(err.message || 'Failed to update seating layout.');
-    } finally {
-      setSeatManagerSaving(false);
-    }
+    loadDashboard(searchFilter, categoryFilter);
   };
 
-  const handleUpdatePricesOnly = async () => {
-    if (!managedEvent) return;
-    setError('');
-    setSuccess('');
-    setSeatManagerSaving(true);
-    try {
-      const res = await updateEventSeatPricing(managedEvent._id, {
-        front: Number(seatManagerForm.front),
-        middle: Number(seatManagerForm.middlePrice),
-        back: Number(seatManagerForm.back),
-        corner: Number(seatManagerForm.corner),
-      });
-      setSeatSummary(res.summary);
-      setEvents((prev) =>
-        prev.map((item) => (item._id === managedEvent._id ? res.event : item))
-      );
-      setSuccess(
-        `Updated future category prices for ${managedEvent.eventCode} without altering confirmed bookings.`
-      );
-    } catch (err) {
-      setError(err.message || 'Failed to update category prices.');
-    } finally {
-      setSeatManagerSaving(false);
-    }
-  };
+  const confirmedPct =
+    stats.totalBookings > 0
+      ? Math.round((stats.confirmedBookings / stats.totalBookings) * 100)
+      : 0;
 
   return (
     <section className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Create, edit, delete events, and configure theatre seat layouts and
-          dynamic category pricing.
+          Monitor real-time ticket inventory, bookings, revenue, and manage
+          events.
         </p>
       </div>
 
@@ -321,6 +225,141 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {/* Overview KPI Cards */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Total Events
+          </p>
+          <p
+            data-testid="stat-total-events"
+            className="mt-1 text-2xl font-bold text-slate-900"
+          >
+            {stats.totalEvents}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            <span data-testid="stat-upcoming-events">{stats.upcomingEvents}</span>{' '}
+            upcoming
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Total Bookings
+          </p>
+          <p
+            data-testid="stat-total-bookings"
+            className="mt-1 text-2xl font-bold text-slate-900"
+          >
+            {stats.totalBookings}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            <span className="font-medium text-emerald-700" data-testid="stat-confirmed-bookings">
+              {stats.confirmedBookings}
+            </span>{' '}
+            confirmed ·{' '}
+            <span className="font-medium text-rose-600" data-testid="stat-cancelled-bookings">
+              {stats.cancelledBookings}
+            </span>{' '}
+            cancelled
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Total Tickets Sold
+          </p>
+          <p
+            data-testid="stat-tickets-sold"
+            className="mt-1 text-2xl font-bold text-indigo-700"
+          >
+            {stats.totalTicketsSold}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Revenue:{' '}
+            <span data-testid="stat-total-revenue" className="font-semibold">
+              {formatCurrency(stats.totalRevenue)}
+            </span>
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-semibold uppercase text-slate-500">
+            Available Tickets
+          </p>
+          <p
+            data-testid="stat-available-tickets"
+            className="mt-1 text-2xl font-bold text-emerald-700"
+          >
+            {stats.availableTickets}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Across upcoming events</p>
+        </div>
+      </div>
+
+      {/* Visual Breakdown Charts */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
+            Booking Conversion &amp; Status Breakdown
+          </h2>
+          <div className="mt-4 space-y-3">
+            <div className="flex justify-between text-xs font-medium text-slate-700">
+              <span>Confirmed ({confirmedPct}%)</span>
+              <span>Cancelled ({100 - confirmedPct}%)</span>
+            </div>
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                style={{ width: `${confirmedPct}%` }}
+                className="bg-emerald-500 transition-all"
+              />
+              <div
+                style={{ width: `${stats.totalBookings > 0 ? 100 - confirmedPct : 0}%` }}
+                className="bg-rose-400 transition-all"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
+            Inventory by Category
+          </h2>
+          {categoryBreakdown.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-500">No events yet.</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {categoryBreakdown.map((item) => {
+                const maxSeats = Math.max(
+                  1,
+                  ...categoryBreakdown.map((c) => c.availableSeats)
+                );
+                const pct = Math.round((item.availableSeats / maxSeats) * 100);
+                return (
+                  <div key={item.category} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-medium capitalize text-slate-700">
+                        {item.category} ({item.events})
+                      </span>
+                      <span className="text-slate-500">
+                        {item.availableSeats} seats
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full bg-indigo-500"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Create / Edit Event Form */}
       <form
         onSubmit={handleFormSubmit}
         className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
@@ -551,15 +590,48 @@ export default function AdminDashboardPage() {
         </div>
       </form>
 
+      {/* Event Management Table + Filter */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">
-          Upcoming Events Inventory
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-slate-900">
+            Manage Events
+          </h2>
+          <form onSubmit={handleFilterSubmit} className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              aria-label="Filter admin events"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Search name, code, venue..."
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            />
+            <select
+              aria-label="Filter admin events by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm"
+            >
+              <option value="">All categories</option>
+              <option value="movie">Movie</option>
+              <option value="concert">Concert</option>
+              <option value="conference">Conference</option>
+              <option value="sports">Sports</option>
+              <option value="theatre">Theatre</option>
+              <option value="other">Other</option>
+            </select>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
+            >
+              Filter
+            </button>
+          </form>
+        </div>
 
         {loading ? (
-          <LoadingState message="Loading event inventory..." />
+          <LoadingState message="Loading dashboard data..." />
         ) : events.length === 0 ? (
-          <p className="text-sm text-slate-600">No upcoming events created yet.</p>
+          <p className="text-sm text-slate-600">No matching events found.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
@@ -568,8 +640,8 @@ export default function AdminDashboardPage() {
                   <th className="py-3 pr-4">Code</th>
                   <th className="py-3 pr-4">Event</th>
                   <th className="py-3 pr-4">Starts At</th>
-                  <th className="py-3 pr-4">Base Price</th>
-                  <th className="py-3 pr-4">Seats</th>
+                  <th className="py-3 pr-4">Price</th>
+                  <th className="py-3 pr-4">Available / Total</th>
                   <th className="py-3 pr-4">Add Seats</th>
                   <th className="py-3 text-right">Actions</th>
                 </tr>
@@ -594,7 +666,7 @@ export default function AdminDashboardPage() {
                       {formatCurrency(ev.ticketPrice)}
                     </td>
                     <td className="py-3 pr-4 font-semibold text-slate-900">
-                      {ev.availableSeats}
+                      {ev.availableSeats} / {ev.totalSeats ?? ev.availableSeats}
                     </td>
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-1.5">
@@ -643,14 +715,7 @@ export default function AdminDashboardPage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenSeatManager(ev)}
-                            className="rounded-md border border-indigo-300 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                          >
-                            Seats &amp; Pricing
-                          </button>
+                        <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => handleEditSelect(ev)}
@@ -676,283 +741,97 @@ export default function AdminDashboardPage() {
         )}
       </div>
 
-      {managedEvent && (
-        <div className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-xs">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900">
-                Theatre Seat Layout &amp; Pricing — {managedEvent.name}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Configure rows, section sizes, and category prices. Confirmed
-                bookings retain their original price snapshot.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setManagedEvent(null)}
-              className="text-sm font-medium text-slate-600 underline hover:text-slate-900"
-            >
-              Close
-            </button>
-          </div>
-
-          {seatManagerLoading ? (
-            <LoadingState message="Loading seat layout stats..." />
+      {/* Booking Management + Recent Activity */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
+          <h2 className="mb-4 text-lg font-semibold text-slate-900">
+            Booking Management
+          </h2>
+          {bookings.length === 0 ? (
+            <p className="text-sm text-slate-600">No bookings recorded yet.</p>
           ) : (
-            <>
-              {seatSummary && (
-                <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-lg bg-slate-50 p-3 text-center">
-                    <p className="text-xs text-slate-500">Total Seats</p>
-                    <p className="text-lg font-bold text-slate-900">
-                      {seatSummary.totalSeats}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-emerald-50 p-3 text-center">
-                    <p className="text-xs text-emerald-700">Available</p>
-                    <p className="text-lg font-bold text-emerald-800">
-                      {seatSummary.availableCount}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-rose-50 p-3 text-center">
-                    <p className="text-xs text-rose-700">Booked</p>
-                    <p className="text-lg font-bold text-rose-800">
-                      {seatSummary.bookedCount}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-amber-50 p-3 text-center">
-                    <p className="text-xs text-amber-700">Temporarily Held</p>
-                    <p className="text-lg font-bold text-amber-800">
-                      {seatSummary.heldCount}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveSeatLayout} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div>
-                    <label
-                      htmlFor="layout-rows"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Rows
-                    </label>
-                    <input
-                      id="layout-rows"
-                      name="rows"
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={seatManagerForm.rows}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="layout-seatsPerRow"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Seats / Row
-                    </label>
-                    <input
-                      id="layout-seatsPerRow"
-                      name="seatsPerRow"
-                      type="number"
-                      min="3"
-                      max="26"
-                      value={seatManagerForm.seatsPerRow}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="layout-maxSeats"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Max / Booking
-                    </label>
-                    <input
-                      id="layout-maxSeats"
-                      name="maxSeatsPerBooking"
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={seatManagerForm.maxSeatsPerBooking}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="layout-holdMinutes"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Hold (mins)
-                    </label>
-                    <input
-                      id="layout-holdMinutes"
-                      name="holdDurationMinutes"
-                      type="number"
-                      min="1"
-                      max="30"
-                      value={seatManagerForm.holdDurationMinutes}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-4">
-                  <div>
-                    <label
-                      htmlFor="layout-left"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Left Section Seats
-                    </label>
-                    <input
-                      id="layout-left"
-                      name="left"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.left}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="layout-middle"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Middle Section Seats
-                    </label>
-                    <input
-                      id="layout-middle"
-                      name="middle"
-                      type="number"
-                      min="1"
-                      value={seatManagerForm.middle}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="layout-right"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Right Section Seats
-                    </label>
-                    <input
-                      id="layout-right"
-                      name="right"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.right}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div>
-                    <label
-                      htmlFor="price-front"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Front Price (₹)
-                    </label>
-                    <input
-                      id="price-front"
-                      name="front"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.front}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="price-middle"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Middle Price (₹)
-                    </label>
-                    <input
-                      id="price-middle"
-                      name="middlePrice"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.middlePrice}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="price-back"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Back Price (₹)
-                    </label>
-                    <input
-                      id="price-back"
-                      name="back"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.back}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="price-corner"
-                      className="block text-xs font-semibold uppercase text-slate-600"
-                    >
-                      Corner Price (₹)
-                    </label>
-                    <input
-                      id="price-corner"
-                      name="corner"
-                      type="number"
-                      min="0"
-                      value={seatManagerForm.corner}
-                      onChange={handleSeatManagerChange}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <button
-                    type="submit"
-                    disabled={seatManagerSaving}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                  >
-                    Save Layout &amp; Pricing
-                  </button>
-                  <button
-                    type="button"
-                    disabled={seatManagerSaving}
-                    onClick={handleUpdatePricesOnly}
-                    className="rounded-lg border border-indigo-600 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
-                  >
-                    Update Future Prices Only
-                  </button>
-                </div>
-              </form>
-            </>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
+                    <th className="py-2.5 pr-3">Customer</th>
+                    <th className="py-2.5 pr-3">Event</th>
+                    <th className="py-2.5 pr-3">Qty</th>
+                    <th className="py-2.5 pr-3">Total</th>
+                    <th className="py-2.5 pr-3">Status</th>
+                    <th className="py-2.5">Booked At</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bookings.map((b) => (
+                    <tr key={b._id}>
+                      <td className="py-2.5 pr-3">
+                        <p className="font-medium text-slate-900">
+                          {b.user?.name || 'Customer'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {b.user?.email || '—'}
+                        </p>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <p className="font-medium text-slate-900">
+                          {b.event?.name || b.eventSnapshot?.name || 'Event'}
+                        </p>
+                        <p className="font-mono text-xs text-slate-500">
+                          {b.event?.eventCode || b.eventSnapshot?.eventCode || ''}
+                        </p>
+                      </td>
+                      <td className="py-2.5 pr-3 font-medium text-slate-900">
+                        {b.tickets}
+                      </td>
+                      <td className="py-2.5 pr-3 font-medium text-slate-900">
+                        {formatCurrency(b.totalPrice)}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${
+                            b.status === 'confirmed'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {b.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-xs text-slate-600">
+                        {formatDateTime(b.bookedAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
-      )}
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="mb-4 text-lg font-semibold text-slate-900">
+            Recent Activity
+          </h2>
+          {recentActivity.length === 0 ? (
+            <p className="text-sm text-slate-600">No recent activity.</p>
+          ) : (
+            <ul className="space-y-3 text-sm">
+              {recentActivity.map((act) => (
+                <li
+                  key={act.id}
+                  className="rounded-lg border border-slate-100 bg-slate-50 p-3"
+                >
+                  <p className="font-medium text-slate-800">{act.message}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {formatDateTime(act.timestamp)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

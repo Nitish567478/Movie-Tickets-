@@ -55,34 +55,6 @@ export async function addSeatsToEvent(id, seats) {
   return data.event;
 }
 
-export async function fetchEventSeats(eventId) {
-  return apiRequest(`/events/${eventId}/seats`);
-}
-
-export async function holdEventSeats(eventId, seatIds) {
-  return apiRequest(`/events/${eventId}/seats/hold`, {
-    method: 'POST',
-    body: JSON.stringify({ seatIds }),
-  });
-}
-
-export async function releaseEventSeatHolds(eventId, seatIds = []) {
-  return apiRequest(`/events/${eventId}/seats/hold`, {
-    method: 'DELETE',
-    body: JSON.stringify({ seatIds }),
-  });
-}
-
-export async function updateEventSeatLayout(eventId, layoutConfig) {
-  return apiRequest(`/events/${eventId}/seat-layout`, {
-    method: 'PUT',
-    body: JSON.stringify(layoutConfig),
-  });
-}
-
-export async function updateEventSeatPricing(eventId, categoryPrices) {
-  return apiRequest(`/events/${eventId}/seat-pricing`, {
-    method: 'PATCH',
-    body: JSON.stringify({ categoryPrices }),
-  });
+export async function fetchAdminDashboard({ search = '', category = '' } = {}) {
+  return apiRequest(`/admin/dashboard${buildQuery({ search, category })}`);
 }
