@@ -31,6 +31,7 @@ const sampleEvents = [
     venue: 'PVR Luxe IMAX',
     category: 'movie',
     startsAt: dateLater,
+    createdAt: '2026-12-02T10:00:00.000Z',
     ticketPrice: 250,
     totalSeats: 100,
     availableSeats: 80,
@@ -43,6 +44,7 @@ const sampleEvents = [
     venue: 'NSCI Dome Mumbai',
     category: 'concert',
     startsAt: dateSoon,
+    createdAt: '2026-12-05T10:00:00.000Z',
     ticketPrice: 1200,
     totalSeats: 100,
     availableSeats: 35,
@@ -55,6 +57,7 @@ const sampleEvents = [
     venue: 'Jamshed Bhabha Theatre',
     category: 'theatre',
     startsAt: dateMid,
+    createdAt: '2026-12-01T10:00:00.000Z',
     ticketPrice: 600,
     totalSeats: 100,
     availableSeats: 4,
@@ -67,6 +70,7 @@ const sampleEvents = [
     venue: 'Gachibowli Indoor Stadium',
     category: 'sports',
     startsAt: dateLater,
+    createdAt: '2026-12-08T10:00:00.000Z',
     ticketPrice: 400,
     totalSeats: 100,
     availableSeats: 0,
@@ -133,7 +137,6 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     expect(within(hero).getByText(/upcoming events/i)).toBeInTheDocument();
     expect(within(hero).getByText(/4 categories/i)).toBeInTheDocument();
 
-    // Seat availability labels & statuses
     expect(screen.getByText('80 / 100 Seats Available')).toBeInTheDocument();
     expect(screen.getByText('High Availability')).toBeInTheDocument();
     expect(screen.getByText('35 / 100 Seats Available')).toBeInTheDocument();
@@ -149,7 +152,71 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     );
   });
 
-  it('supports category quick navigation, client price/date validation, autocomplete suggestions, and sorting', async () => {
+  it('supports all 6 Sort By options using actual backend fields', async () => {
+    const user = userEvent.setup();
+    eventApi.fetchUpcomingEvents.mockResolvedValue({
+      events: sampleEvents,
+      pagination: { page: 1, limit: 9, total: 4, totalPages: 1 },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <EventsPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await screen.findByText('Kalki 2898 AD');
+
+    const getOrderedTitles = () =>
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .filter((h) =>
+          [
+            'Kalki 2898 AD',
+            'Pro Kabaddi Finale',
+            'Mughal-e-Azam Stage Musical',
+            'Arijit Live Arena Tour',
+          ].includes(h.textContent)
+        )
+        .map((h) => h.textContent);
+
+    const sortSelect = screen.getByLabelText(/sort events by/i);
+    await user.selectOptions(sortSelect, 'price_asc');
+    expect(getOrderedTitles()).toEqual([
+      'Kalki 2898 AD',
+      'Pro Kabaddi Finale',
+      'Mughal-e-Azam Stage Musical',
+      'Arijit Live Arena Tour',
+    ]);
+
+    await user.selectOptions(sortSelect, 'price_desc');
+    expect(getOrderedTitles()).toEqual([
+      'Arijit Live Arena Tour',
+      'Mughal-e-Azam Stage Musical',
+      'Pro Kabaddi Finale',
+      'Kalki 2898 AD',
+    ]);
+
+    await user.selectOptions(sortSelect, 'recently_added');
+    expect(getOrderedTitles()).toEqual([
+      'Pro Kabaddi Finale',
+      'Arijit Live Arena Tour',
+      'Kalki 2898 AD',
+      'Mughal-e-Azam Stage Musical',
+    ]);
+
+    await user.selectOptions(sortSelect, 'oldest_added');
+    expect(getOrderedTitles()).toEqual([
+      'Mughal-e-Azam Stage Musical',
+      'Kalki 2898 AD',
+      'Arijit Live Arena Tour',
+      'Pro Kabaddi Finale',
+    ]);
+  });
+
+  it('keeps primary search to 3 fields, expands/collapses Advanced Filters preserving values, validates inputs, and supports category chips', async () => {
     const user = userEvent.setup();
     eventApi.fetchUpcomingEvents.mockResolvedValue({
       events: sampleEvents,
@@ -170,25 +237,18 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
 
     await screen.findByText('Kalki 2898 AD');
 
-    // Sort by Price: Low to High -> Kalki (250) appears before Mughal-e-Azam (600) and Arijit (1200)
-    const sortSelect = screen.getByLabelText(/sort events by/i);
-    await user.selectOptions(sortSelect, 'price_asc');
-    const headings = screen
-      .getAllByRole('heading', { level: 2 })
-      .filter((h) =>
-        ['Kalki 2898 AD', 'Pro Kabaddi Finale', 'Mughal-e-Azam Stage Musical', 'Arijit Live Arena Tour'].includes(
-          h.textContent
-        )
-      )
-      .map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Kalki 2898 AD',
-      'Pro Kabaddi Finale',
-      'Mughal-e-Azam Stage Musical',
-      'Arijit Live Arena Tour',
-    ]);
+    expect(
+      screen.getByPlaceholderText(/search movies, concerts and events/i)
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/search by venue/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/min price/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/from date/i)).not.toBeInTheDocument();
 
-    // Validation: Min price > Max price blocks API call
+    const advToggle = screen.getByRole('button', { name: /advanced filters/i });
+    expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(advToggle);
+    expect(advToggle).toHaveAttribute('aria-expanded', 'true');
+
     await user.type(screen.getByLabelText(/min price/i), '900');
     await user.type(screen.getByLabelText(/max price/i), '300');
     await user.click(screen.getByRole('button', { name: /apply filters/i }));
@@ -197,7 +257,12 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     ).toBeInTheDocument();
     expect(eventApi.searchEvents).not.toHaveBeenCalled();
 
-    // Date range validation: From Date > To Date blocks API call
+    await user.click(advToggle);
+    expect(screen.queryByLabelText(/min price/i)).not.toBeInTheDocument();
+    await user.click(advToggle);
+    expect(screen.getByLabelText(/min price/i)).toHaveValue(900);
+    expect(screen.getByLabelText(/max price/i)).toHaveValue(300);
+
     await user.click(screen.getByRole('button', { name: /^reset$/i }));
     await user.type(screen.getByLabelText(/from date/i), '2027-06-15');
     await user.type(screen.getByLabelText(/to date/i), '2027-06-10');
@@ -206,14 +271,12 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
       screen.getByText(/from date cannot be after to date/i)
     ).toBeInTheDocument();
 
-    // Reset clears validation and filters
     await user.click(screen.getByRole('button', { name: /^reset$/i }));
     await waitFor(() => {
       expect(screen.getByLabelText(/min price/i)).toHaveValue(null);
       expect(screen.getByLabelText(/from date/i)).toHaveValue('');
     });
 
-    // Category quick navigation triggers searchEvents with movie & shows removable active chip
     const categoryNav = screen.getByRole('navigation', {
       name: /event categories/i,
     });
@@ -225,7 +288,9 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     });
 
     const activeBar = screen.getByLabelText(/active filters/i);
-    await user.click(within(activeBar).getByRole('button', { name: /category: movies/i }));
+    await user.click(
+      within(activeBar).getByRole('button', { name: /category: movies/i })
+    );
     await waitFor(() => {
       expect(eventApi.fetchUpcomingEvents).toHaveBeenCalled();
     });

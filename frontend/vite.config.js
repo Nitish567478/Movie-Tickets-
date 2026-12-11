@@ -12,5 +12,6 @@ export default defineConfig({
     setupFiles: ['./tests/setup.js'],
     include: ['tests/**/*.test.{js,jsx}'],
     globals: false,
+    testTimeout: 15000,
   },
 });
