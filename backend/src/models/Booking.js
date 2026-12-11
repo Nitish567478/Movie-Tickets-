@@ -1,5 +1,37 @@
 import mongoose from 'mongoose';
 
+const bookedSeatSnapshotSchema = new mongoose.Schema(
+  {
+    seatId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Seat',
+      required: true,
+    },
+    seatNumber: {
+      type: String,
+      required: true,
+    },
+    row: {
+      type: String,
+      required: true,
+    },
+    section: {
+      type: String,
+      required: true,
+    },
+    category: {
+      type: String,
+      required: true,
+    },
+    priceAtBooking: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new mongoose.Schema(
   {
     user: {
@@ -32,6 +64,10 @@ const bookingSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+    },
+    seats: {
+      type: [bookedSeatSnapshotSchema],
+      default: [],
     },
     bookedAt: {
       type: Date,

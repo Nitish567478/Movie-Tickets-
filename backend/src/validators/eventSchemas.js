@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EVENT_CATEGORIES } from '../models/Event.js';
+import { seatLayoutConfigSchema } from './seatSchemas.js';
 
 export const MAX_PAGE_LIMIT = 50;
 export const DEFAULT_PAGE_LIMIT = 10;
@@ -65,6 +66,12 @@ const baseEventFields = {
     .trim()
     .min(1, 'name is required')
     .max(150, 'name must be at most 150 characters'),
+  description: z
+    .string()
+    .trim()
+    .max(1000, 'description must be at most 1000 characters')
+    .optional()
+    .default(''),
   venue: z
     .string({ required_error: 'venue is required' })
     .trim()
@@ -72,6 +79,13 @@ const baseEventFields = {
     .max(150, 'venue must be at most 150 characters'),
   category: categorySchema,
   startsAt: isoTimestampSchema,
+  durationMinutes: z
+    .number()
+    .int('durationMinutes must be a whole number')
+    .min(1)
+    .max(1000)
+    .nullable()
+    .optional(),
   ticketPrice: z
     .number({
       required_error: 'ticketPrice is required',
@@ -87,6 +101,7 @@ const baseEventFields = {
     .int('availableSeats must be a whole number')
     .min(0, 'availableSeats cannot be negative'),
   imageUrl: imageUrlSchema.optional().default(''),
+  seatConfig: seatLayoutConfigSchema.optional(),
 };
 
 export const createEventSchema = z.object(baseEventFields).strip();

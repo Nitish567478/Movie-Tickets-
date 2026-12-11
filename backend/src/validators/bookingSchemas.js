@@ -17,3 +17,13 @@ export const bookingIdParamSchema = z
     id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid booking ID format'),
   })
   .strip();
+
+export const confirmBookingSchema = z
+  .object({
+    eventId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid event ID format'),
+    seatIds: z
+      .array(z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid seat ID format'))
+      .min(1, 'Select at least one seat')
+      .max(20, 'Cannot book more than 20 seats at once'),
+  })
+  .strip();

@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import ApiError from '../utils/ApiError.js';
 import eventRepository from '../repositories/eventRepository.js';
+import seatRepository from '../repositories/seatRepository.js';
+import { buildSeatGrid } from './seatService.js';
 import { escapeRegex } from '../validators/eventSchemas.js';
 
 const defaultBookingChecker = {
@@ -24,7 +26,31 @@ export const eventService = {
       throw new ApiError(409, 'Event code already exists');
     }
 
-    return repo.create(data);
+    if (!data.seatConfig) {
+      return repo.create(data);
+    }
+
+    const totalConfigured =
+      data.seatConfig.rows * data.seatConfig.seatsPerRow;
+    const minPrice = Math.min(
+      ...Object.values(data.seatConfig.categoryPrices)
+    );
+    const createdEvent = await repo.create({
+      ...data,
+      totalSeats: totalConfigured,
+      availableSeats: totalConfigured,
+      ticketPrice:
+        typeof data.ticketPrice === 'number' ? data.ticketPrice : minPrice,
+    });
+
+    const grid = buildSeatGrid({
+      eventId: createdEvent._id,
+      showtime: createdEvent.startsAt,
+      seatConfig: data.seatConfig,
+    });
+    await seatRepository.insertMany(grid);
+
+    return createdEvent;
   },
 
   async listUpcomingEvents({ page, limit }, repo = eventRepository) {
@@ -131,7 +157,11 @@ export const eventService = {
       );
     }
 
-    return repo.deleteById(id);
+    const deleted = await repo.deleteById(id);
+    if (repo === eventRepository) {
+      await seatRepository.deleteByEventId(id);
+    }
+    return deleted;
   },
 
   async addSeats(id, seats, repo = eventRepository) {
