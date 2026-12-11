@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 export const EVENT_CATEGORIES = [
+  'movie',
   'concert',
   'conference',
   'sports',
@@ -55,6 +56,12 @@ const eventSchema = new mongoose.Schema(
         validator: Number.isInteger,
         message: 'availableSeats must be an integer',
       },
+    },
+    imageUrl: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500,
     },
   },
   {

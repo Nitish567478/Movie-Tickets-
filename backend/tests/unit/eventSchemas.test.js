@@ -29,6 +29,33 @@ describe('Event validation schemas', () => {
       expect(parsed.availableSeats).toBe(200);
     });
 
+    it('accepts movie category and safe imageUrl while rejecting unsafe javascript URLs', () => {
+      const valid = createEventSchema.parse({
+        eventCode: 'MOV-2027-001',
+        name: 'Spider-Man: Beyond the Spider-Verse',
+        venue: 'IMAX Dome',
+        category: 'movie',
+        startsAt: '2027-06-18T18:30:00.000Z',
+        ticketPrice: 450,
+        availableSeats: 180,
+        imageUrl: '/posters/spider-verse.png',
+      });
+      expect(valid.category).toBe('movie');
+      expect(valid.imageUrl).toBe('/posters/spider-verse.png');
+
+      const unsafe = createEventSchema.safeParse({
+        eventCode: 'MOV-BAD',
+        name: 'Bad Movie',
+        venue: 'Hall',
+        category: 'movie',
+        startsAt: '2027-06-18T18:30:00.000Z',
+        ticketPrice: 100,
+        availableSeats: 10,
+        imageUrl: 'javascript:alert(1)',
+      });
+      expect(unsafe.success).toBe(false);
+    });
+
     it('rejects negative price, fractional seats, invalid date, and unsupported category', () => {
       const result = createEventSchema.safeParse({
         eventCode: 'BAD-1',

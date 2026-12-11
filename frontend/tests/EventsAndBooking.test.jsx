@@ -42,10 +42,11 @@ describe('EventsPage and EventDetailsPage', () => {
           eventCode: 'MUS-1',
           name: 'Summer Jazz Night',
           venue: 'City Arena',
-          category: 'concert',
+          category: 'movie',
           startsAt: futureDate,
           ticketPrice: 500,
           availableSeats: 40,
+          imageUrl: '/posters/spider-verse.png',
         },
       ],
       pagination: { page: 1, limit: 9, total: 1, totalPages: 1 },
@@ -66,6 +67,10 @@ describe('EventsPage and EventDetailsPage', () => {
 
     expect(await screen.findByText('Summer Jazz Night')).toBeInTheDocument();
     expect(screen.getByText(/40 seats left/i)).toBeInTheDocument();
+    expect(screen.getByAltText('Summer Jazz Night poster')).toHaveAttribute(
+      'src',
+      '/posters/spider-verse.png'
+    );
 
     await user.type(screen.getByLabelText(/search by event name/i), 'Tech');
     await user.click(screen.getByRole('button', { name: /apply filters/i }));

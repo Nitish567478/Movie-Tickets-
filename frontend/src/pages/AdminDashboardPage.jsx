@@ -18,10 +18,11 @@ const EMPTY_FORM = {
   eventCode: '',
   name: '',
   venue: '',
-  category: 'concert',
+  category: 'movie',
   startsAt: '',
   ticketPrice: '0',
   availableSeats: '100',
+  imageUrl: '',
 };
 
 export default function AdminDashboardPage() {
@@ -75,6 +76,7 @@ export default function AdminDashboardPage() {
       startsAt: toLocalDateTimeInputValue(event.startsAt),
       ticketPrice: String(event.ticketPrice),
       availableSeats: String(event.availableSeats),
+      imageUrl: event.imageUrl || '',
     });
     setError('');
     setSuccess('');
@@ -104,6 +106,7 @@ export default function AdminDashboardPage() {
       startsAt: parsedDate.toISOString(),
       ticketPrice: Number(form.ticketPrice),
       availableSeats: Number(form.availableSeats),
+      imageUrl: form.imageUrl.trim(),
     };
 
     setSubmitting(true);
@@ -278,6 +281,7 @@ export default function AdminDashboardPage() {
               onChange={handleFormChange}
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
             >
+              <option value="movie">Movie</option>
               <option value="concert">Concert</option>
               <option value="conference">Conference</option>
               <option value="sports">Sports</option>
@@ -344,6 +348,24 @@ export default function AdminDashboardPage() {
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
               />
             </div>
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label
+              htmlFor="admin-imageUrl"
+              className="block text-sm font-medium text-slate-700"
+            >
+              Poster / Image URL (optional)
+            </label>
+            <input
+              id="admin-imageUrl"
+              name="imageUrl"
+              type="text"
+              value={form.imageUrl}
+              onChange={handleFormChange}
+              placeholder="/posters/spider-verse.png or https://..."
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            />
           </div>
         </div>
 

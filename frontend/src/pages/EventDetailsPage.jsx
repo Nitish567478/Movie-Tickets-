@@ -122,7 +122,17 @@ export default function EventDetailsPage() {
         &larr; Back to upcoming events
       </Link>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        {event.imageUrl && (
+          <div className="aspect-video w-full bg-slate-900">
+            <img
+              src={event.imageUrl}
+              alt={`${event.name} poster`}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        )}
+        <div className="p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold capitalize text-indigo-800">
             {event.category}
@@ -271,6 +281,7 @@ export default function EventDetailsPage() {
             {buttonLabel}
           </button>
         </form>
+        </div>
       </div>
     </div>
   );

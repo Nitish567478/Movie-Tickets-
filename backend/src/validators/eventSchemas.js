@@ -34,6 +34,25 @@ const optionalQueryDateSchema = z
   })
   .transform((val) => new Date(val));
 
+function isSafeImageUrl(val) {
+  if (val === '') return true;
+  if (val.startsWith('/') && !val.startsWith('//')) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const imageUrlSchema = z
+  .string()
+  .trim()
+  .max(500, 'imageUrl must be at most 500 characters')
+  .refine(isSafeImageUrl, {
+    message: 'imageUrl must be a valid http(s) URL or relative path starting with /',
+  });
+
 const baseEventFields = {
   eventCode: z
     .string({ required_error: 'eventCode is required' })
@@ -67,6 +86,7 @@ const baseEventFields = {
     })
     .int('availableSeats must be a whole number')
     .min(0, 'availableSeats cannot be negative'),
+  imageUrl: imageUrlSchema.optional().default(''),
 };
 
 export const createEventSchema = z.object(baseEventFields).strip();

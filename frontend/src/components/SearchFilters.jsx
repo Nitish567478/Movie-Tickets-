@@ -3,6 +3,7 @@ import ErrorMessage from './ErrorMessage.jsx';
 
 const CATEGORIES = [
   { value: '', label: 'All categories' },
+  { value: 'movie', label: 'Movie' },
   { value: 'concert', label: 'Concert' },
   { value: 'conference', label: 'Conference' },
   { value: 'sports', label: 'Sports' },

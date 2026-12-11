@@ -80,6 +80,31 @@ describe('Events API integration tests', () => {
       expect(res.body.data.event.availableSeats).toBe(200);
     });
 
+    it('allows admin to create a movie event with poster imageUrl and filter by movie category', async () => {
+      const createRes = await request(app)
+        .post('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          ...validPayload(),
+          eventCode: 'MOV-2027-001',
+          name: 'Spider-Man: Beyond the Spider-Verse',
+          category: 'movie',
+          imageUrl: '/posters/spider-verse.png',
+        });
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.data.event.category).toBe('movie');
+      expect(createRes.body.data.event.imageUrl).toBe('/posters/spider-verse.png');
+
+      const searchRes = await request(app)
+        .get('/api/events/search')
+        .query({ category: 'movie' });
+
+      expect(searchRes.status).toBe(200);
+      expect(searchRes.body.data.events).toHaveLength(1);
+      expect(searchRes.body.data.events[0].imageUrl).toBe('/posters/spider-verse.png');
+    });
+
     it('rejects unauthenticated requests with 401 and non-admin users with 403', async () => {
       const unauthRes = await request(app).post('/api/events').send(validPayload());
       const userRes = await request(app)
