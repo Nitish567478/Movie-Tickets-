@@ -30,6 +30,9 @@ vi.mock('../src/services/eventApi.js', () => ({
   updateEvent: vi.fn(),
   deleteEvent: vi.fn(),
   addSeatsToEvent: vi.fn(),
+  fetchEventSeats: vi.fn(),
+  updateEventSeatLayout: vi.fn(),
+  updateEventSeatPricing: vi.fn(),
 }));
 
 const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -256,5 +259,71 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       expect(eventApi.addSeatsToEvent).toHaveBeenCalledWith('e1', 25);
     });
     expect(await screen.findByText('75')).toBeInTheDocument();
+  });
+
+  it('allows admin to inspect seat summary and update future category pricing', async () => {
+    const user = userEvent.setup();
+    eventApi.fetchUpcomingEvents.mockResolvedValueOnce({
+      events: [
+        {
+          _id: 'e1',
+          eventCode: 'MOV-1',
+          name: 'Movie Screening',
+          venue: 'IMAX',
+          category: 'movie',
+          startsAt: futureDate,
+          ticketPrice: 150,
+          availableSeats: 70,
+        },
+      ],
+      pagination: { page: 1, limit: 50, total: 1, totalPages: 1 },
+    });
+
+    eventApi.fetchEventSeats.mockResolvedValueOnce({
+      event: { _id: 'e1', eventCode: 'MOV-1', name: 'Movie Screening', ticketPrice: 150 },
+      seatConfig: {
+        rows: 8,
+        seatsPerRow: 10,
+        sections: { left: 2, middle: 6, right: 2 },
+        categoryPrices: { front: 150, middle: 250, back: 200, corner: 180 },
+        maxSeatsPerBooking: 10,
+        holdDurationMinutes: 5,
+      },
+      seats: [],
+      summary: { totalSeats: 80, availableCount: 70, heldCount: 2, bookedCount: 8 },
+    });
+
+    eventApi.updateEventSeatPricing.mockResolvedValueOnce({
+      event: { _id: 'e1', eventCode: 'MOV-1', name: 'Movie Screening', ticketPrice: 220, availableSeats: 70 },
+      summary: { totalSeats: 80, availableCount: 70, heldCount: 2, bookedCount: 8 },
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <AdminDashboardPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole('button', { name: /seats & pricing/i }));
+    expect(await screen.findByText(/theatre seat layout & pricing/i)).toBeInTheDocument();
+    expect(screen.getByText('80')).toBeInTheDocument();
+    expect(screen.getByText('8')).toBeInTheDocument();
+
+    const frontPriceInput = screen.getByLabelText(/front price/i);
+    await user.clear(frontPriceInput);
+    await user.type(frontPriceInput, '220');
+
+    await user.click(screen.getByRole('button', { name: /update future prices only/i }));
+
+    await waitFor(() => {
+      expect(eventApi.updateEventSeatPricing).toHaveBeenCalledWith('e1', {
+        front: 220,
+        middle: 250,
+        back: 200,
+        corner: 180,
+      });
+    });
   });
 });

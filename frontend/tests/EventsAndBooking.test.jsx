@@ -6,17 +6,12 @@ import { AuthProvider } from '../src/context/AuthContext.jsx';
 import EventsPage from '../src/pages/EventsPage.jsx';
 import EventDetailsPage from '../src/pages/EventDetailsPage.jsx';
 import * as eventApi from '../src/services/eventApi.js';
-import * as bookingApi from '../src/services/bookingApi.js';
 import * as authApi from '../src/services/authApi.js';
 
 vi.mock('../src/services/eventApi.js', () => ({
   fetchUpcomingEvents: vi.fn(),
   searchEvents: vi.fn(),
   fetchEventById: vi.fn(),
-}));
-
-vi.mock('../src/services/bookingApi.js', () => ({
-  createBooking: vi.fn(),
 }));
 
 vi.mock('../src/services/authApi.js', () => ({
@@ -33,7 +28,7 @@ describe('EventsPage and EventDetailsPage', () => {
     vi.clearAllMocks();
   });
 
-  it('renders upcoming events and filters via search', async () => {
+  it('renders upcoming events with posters and filters via search', async () => {
     const user = userEvent.setup();
     eventApi.fetchUpcomingEvents.mockResolvedValueOnce({
       events: [
@@ -46,7 +41,7 @@ describe('EventsPage and EventDetailsPage', () => {
           startsAt: futureDate,
           ticketPrice: 500,
           availableSeats: 40,
-          imageUrl: '/posters/spider-verse.png',
+          imageUrl: '/posters/spider-verse.jpg',
         },
       ],
       pagination: { page: 1, limit: 9, total: 1, totalPages: 1 },
@@ -69,7 +64,7 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(screen.getByText(/40 seats left/i)).toBeInTheDocument();
     expect(screen.getByAltText('Summer Jazz Night poster')).toHaveAttribute(
       'src',
-      '/posters/spider-verse.png'
+      '/posters/spider-verse.jpg'
     );
 
     await user.type(screen.getByLabelText(/search by event name/i), 'Tech');
@@ -86,7 +81,7 @@ describe('EventsPage and EventDetailsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('disables Book button when event is sold out or already started', async () => {
+  it('disables Confirm Booking button when event is sold out or already started', async () => {
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e-sold',
       eventCode: 'SOLD-1',
@@ -139,39 +134,22 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(startedBtn).toBeDisabled();
   });
 
-  it('allows authenticated user to book tickets and displays confirmation and updated seats', async () => {
+  it('displays description, duration, and navigates to seat selection page on Confirm Booking click', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('stagepass_token', 'fake-jwt');
-    window.localStorage.setItem(
-      'stagepass_user',
-      JSON.stringify({ id: 'u1', name: 'Aarav', email: 'a@b.com', role: 'user' })
-    );
-    authApi.fetchCurrentUser.mockResolvedValueOnce({
-      id: 'u1',
-      name: 'Aarav',
-      email: 'a@b.com',
-      role: 'user',
-    });
-
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e1',
       eventCode: 'CON-1',
       name: 'Rock Concert',
+      description: 'An unforgettable night of live rock music.',
       venue: 'Arena',
       category: 'concert',
       startsAt: futureDate,
+      durationMinutes: 135,
       ticketPrice: 400,
-      availableSeats: 10,
-    });
-
-    bookingApi.createBooking.mockResolvedValueOnce({
-      booking: {
-        _id: 'b1',
-        tickets: 3,
-        totalPrice: 1200,
-        status: 'confirmed',
+      availableSeats: 80,
+      seatConfig: {
+        categoryPrices: { front: 400, middle: 600, back: 500, corner: 450 },
       },
-      availableSeats: 7,
     });
 
     render(
@@ -179,24 +157,26 @@ describe('EventsPage and EventDetailsPage', () => {
         <AuthProvider>
           <Routes>
             <Route path="/events/:id" element={<EventDetailsPage />} />
+            <Route
+              path="/events/:eventId/seats"
+              element={<div>Seat Selection Page Loaded</div>}
+            />
           </Routes>
         </AuthProvider>
       </MemoryRouter>
     );
 
-    const qtyInput = await screen.findByLabelText(/ticket quantity/i);
-    await user.clear(qtyInput);
-    await user.type(qtyInput, '3');
+    expect(
+      await screen.findByText(/unforgettable night of live rock music/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/135 mins/i)).toBeInTheDocument();
 
-    expect(screen.getByTestId('estimated-total')).toHaveTextContent('1,200');
+    await user.click(
+      screen.getByRole('button', { name: /confirm booking/i })
+    );
 
-    await user.click(screen.getByRole('button', { name: /confirm booking/i }));
-
-    await waitFor(() => {
-      expect(bookingApi.createBooking).toHaveBeenCalledWith('e1', 3);
-    });
-
-    expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
-    expect(screen.getByText(/7 seats available/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText('Seat Selection Page Loaded')
+    ).toBeInTheDocument();
   });
 });
