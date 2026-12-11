@@ -6,17 +6,13 @@ import { AuthProvider } from '../src/context/AuthContext.jsx';
 import EventsPage from '../src/pages/EventsPage.jsx';
 import EventDetailsPage from '../src/pages/EventDetailsPage.jsx';
 import * as eventApi from '../src/services/eventApi.js';
-import * as bookingApi from '../src/services/bookingApi.js';
 import * as authApi from '../src/services/authApi.js';
 
 vi.mock('../src/services/eventApi.js', () => ({
   fetchUpcomingEvents: vi.fn(),
   searchEvents: vi.fn(),
   fetchEventById: vi.fn(),
-}));
-
-vi.mock('../src/services/bookingApi.js', () => ({
-  createBooking: vi.fn(),
+  fetchEventShowtimes: vi.fn(),
 }));
 
 vi.mock('../src/services/authApi.js', () => ({
@@ -86,7 +82,7 @@ describe('EventsPage and EventDetailsPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('disables Book button when event is sold out or already started', async () => {
+  it('disables Confirm Booking button when event is sold out or already started', async () => {
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e-sold',
       eventCode: 'SOLD-1',
@@ -95,7 +91,11 @@ describe('EventsPage and EventDetailsPage', () => {
       category: 'concert',
       startsAt: futureDate,
       ticketPrice: 300,
+      totalSeats: 80,
       availableSeats: 0,
+    });
+    eventApi.fetchEventShowtimes.mockResolvedValueOnce({
+      showtimes: [{ _id: 'st-sold', startsAt: futureDate, availableSeats: 0, totalSeats: 80 }],
     });
 
     const { unmount } = render(
@@ -120,7 +120,11 @@ describe('EventsPage and EventDetailsPage', () => {
       category: 'concert',
       startsAt: pastDate,
       ticketPrice: 300,
+      totalSeats: 80,
       availableSeats: 15,
+    });
+    eventApi.fetchEventShowtimes.mockResolvedValueOnce({
+      showtimes: [{ _id: 'st-past', startsAt: pastDate, availableSeats: 15, totalSeats: 80 }],
     });
 
     render(
@@ -139,42 +143,33 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(startedBtn).toBeDisabled();
   });
 
-  it('allows authenticated user to adjust quantity with plus/minus controls, see dynamic total, and book tickets', async () => {
+  it('adjusts ticket quantity with +/- controls and navigates to seat selection with requested quantity on Confirm Booking', async () => {
     const user = userEvent.setup();
-    window.localStorage.setItem('stagepass_token', 'fake-jwt');
-    window.localStorage.setItem(
-      'stagepass_user',
-      JSON.stringify({ id: 'u1', name: 'Aarav', email: 'a@b.com', role: 'user' })
-    );
-    authApi.fetchCurrentUser.mockResolvedValueOnce({
-      id: 'u1',
-      name: 'Aarav',
-      email: 'a@b.com',
-      role: 'user',
-    });
-
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e1',
-      eventCode: 'CON-1',
-      name: 'Rock Concert',
-      description: 'Live rock show.',
-      venue: 'Arena',
-      category: 'concert',
+      eventCode: 'IND-1',
+      name: 'Kalki 2898 AD (Demo)',
+      description: 'Sci-fi screening.',
+      venue: 'PVR Luxe IMAX',
+      theatreLocation: 'Bengaluru',
+      category: 'movie',
       startsAt: futureDate,
-      durationMinutes: 120,
-      ticketPrice: 400,
-      totalSeats: 10,
-      availableSeats: 10,
+      durationMinutes: 175,
+      ticketPrice: 150,
+      totalSeats: 80,
+      availableSeats: 70,
     });
-
-    bookingApi.createBooking.mockResolvedValueOnce({
-      booking: {
-        _id: 'b1',
-        tickets: 3,
-        totalPrice: 1200,
-        status: 'confirmed',
-      },
-      availableSeats: 7,
+    eventApi.fetchEventShowtimes.mockResolvedValueOnce({
+      showtimes: [
+        {
+          _id: 'st-1',
+          theatreName: 'PVR Luxe IMAX',
+          theatreLocation: 'Bengaluru',
+          startsAt: futureDate,
+          totalSeats: 80,
+          availableSeats: 70,
+        },
+      ],
     });
 
     render(
@@ -182,36 +177,27 @@ describe('EventsPage and EventDetailsPage', () => {
         <AuthProvider>
           <Routes>
             <Route path="/events/:id" element={<EventDetailsPage />} />
+            <Route
+              path="/showtimes/:showtimeId/seats"
+              element={<div>Seat Selection Page</div>}
+            />
           </Routes>
         </AuthProvider>
       </MemoryRouter>
     );
 
-    const minusBtn = await screen.findByRole('button', {
-      name: /decrease ticket quantity/i,
-    });
-    const plusBtn = screen.getByRole('button', {
+    const plusBtn = await screen.findByRole('button', {
       name: /increase ticket quantity/i,
     });
-
-    expect(screen.getByTestId('ticket-quantity-value')).toHaveTextContent('1');
-    expect(minusBtn).toBeDisabled();
-    expect(screen.getByTestId('estimated-total')).toHaveTextContent('400');
-
     await user.click(plusBtn);
     await user.click(plusBtn);
-
     expect(screen.getByTestId('ticket-quantity-value')).toHaveTextContent('3');
-    expect(minusBtn).not.toBeDisabled();
-    expect(screen.getByTestId('estimated-total')).toHaveTextContent('1,200');
+    expect(screen.getByTestId('estimated-total')).toHaveTextContent('450');
+    expect(screen.getByText(/10 booked/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /confirm booking/i }));
-
-    await waitFor(() => {
-      expect(bookingApi.createBooking).toHaveBeenCalledWith('e1', 3);
-    });
-
-    expect(await screen.findByText(/booking confirmed/i)).toBeInTheDocument();
-    expect(screen.getByText(/7 seats available/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText('Seat Selection Page')
+    ).toBeInTheDocument();
   });
 });

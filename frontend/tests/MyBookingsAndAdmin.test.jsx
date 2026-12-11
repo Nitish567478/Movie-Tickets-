@@ -31,6 +31,13 @@ vi.mock('../src/services/eventApi.js', () => ({
   deleteEvent: vi.fn(),
   addSeatsToEvent: vi.fn(),
   fetchAdminDashboard: vi.fn(),
+  fetchAdminSeats: vi.fn(),
+  fetchAdminBookings: vi.fn(),
+  fetchAdminAnalytics: vi.fn(),
+  blockAdminSeat: vi.fn(),
+  unblockAdminSeat: vi.fn(),
+  updateShowtimeLayout: vi.fn(),
+  updateShowtimePricing: vi.fn(),
 }));
 
 const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -180,6 +187,93 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
 
   it('renders real dashboard stats, bookings, activity, and allows admin event creation and add seats', async () => {
     const user = userEvent.setup();
+    eventApi.fetchAdminAnalytics.mockResolvedValue({
+      stats: {
+        totalEvents: 1,
+        totalMovies: 1,
+        totalShowtimes: 1,
+        totalTheatreSeats: 80,
+        availableSeats: 50,
+        bookedSeats: 4,
+        heldSeats: 0,
+        blockedSeats: 0,
+        totalBookings: 1,
+        confirmedBookings: 1,
+        cancelledBookings: 0,
+        totalTicketsSold: 4,
+        seatOccupancyPct: 5,
+        totalRevenue: 800,
+      },
+      dailyBookings: [{ label: '2026-12-11', bookings: 1, tickets: 4, revenue: 800 }],
+      weeklyBookings: [{ label: '2026-W50', bookings: 1, tickets: 4, revenue: 800 }],
+      monthlyBookings: [{ label: '2026-12', bookings: 1, tickets: 4, revenue: 800 }],
+      movieWiseBookings: [{ label: 'Existing Event', bookings: 1, tickets: 4, revenue: 800 }],
+      showtimeWiseBookings: [],
+      occupancyByShowtime: [
+        {
+          showtimeId: 'st-1',
+          eventName: 'Existing Event',
+          theatreName: 'Main Hall',
+          startsAt: futureDate,
+          totalSeats: 80,
+          availableSeats: 76,
+          bookedSeats: 4,
+          heldSeats: 0,
+          blockedSeats: 0,
+          occupancyPct: 5,
+        },
+      ],
+      statusDistribution: { confirmed: 1, cancelled: 0 },
+      auditLogs: [],
+    });
+    eventApi.fetchAdminSeats.mockResolvedValue({
+      events: [],
+      showtimes: [
+        {
+          _id: 'st-1',
+          theatreName: 'Main Hall',
+          startsAt: futureDate,
+          event: { _id: 'e1', eventCode: 'ADM-1', name: 'Existing Event' },
+          seatConfig: {
+            rows: 2,
+            seatsPerRow: 3,
+            sections: { left: 1, middle: 1, right: 1 },
+            categoryPrices: { front: 150, middle: 250, back: 200, corner: 180, premium: 350 },
+          },
+        },
+      ],
+      selectedShowtime: {
+        _id: 'st-1',
+        theatreName: 'Main Hall',
+        startsAt: futureDate,
+        seatConfig: {
+          rows: 2,
+          seatsPerRow: 3,
+          sections: { left: 1, middle: 1, right: 1 },
+          categoryPrices: { front: 150, middle: 250, back: 200, corner: 180, premium: 350 },
+        },
+      },
+      seats: [
+        { _id: 's1', seatNumber: 'A1', row: 'A', column: 1, section: 'left', category: 'corner', price: 180, status: 'available' },
+      ],
+      summary: { totalSeats: 80, availableCount: 76, bookedCount: 4, heldCount: 0, blockedCount: 0 },
+      auditLogs: [],
+    });
+    eventApi.fetchAdminBookings.mockResolvedValue({
+      bookings: [
+        {
+          _id: 'bk-1',
+          tickets: 4,
+          totalPrice: 800,
+          status: 'confirmed',
+          bookedAt: new Date().toISOString(),
+          user: { name: 'Aarav Kumar', email: 'aarav@example.com' },
+          event: { eventCode: 'ADM-1', name: 'Existing Event', venue: 'Main Hall' },
+          seats: [{ seatNumber: 'A1', category: 'front', priceAtBooking: 200 }],
+        },
+      ],
+      activeHolds: [],
+    });
     eventApi.fetchAdminDashboard.mockResolvedValue({
       stats: {
         totalEvents: 1,
@@ -297,5 +391,21 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
     await waitFor(() => {
       expect(eventApi.addSeatsToEvent).toHaveBeenCalledWith('e1', 25);
     });
+
+    // Switch to Seat Management tab and block seat A1
+    await user.click(screen.getByRole('button', { name: /seat management/i }));
+    const blockBtn = await screen.findByRole('button', { name: /seat A1.*available/i });
+    eventApi.blockAdminSeat.mockResolvedValueOnce({
+      seat: { _id: 's1', seatNumber: 'A1', status: 'blocked' },
+      summary: { totalSeats: 80, availableCount: 75, bookedCount: 4, heldCount: 0, blockedCount: 1 },
+    });
+    await user.click(blockBtn);
+    await waitFor(() => {
+      expect(eventApi.blockAdminSeat).toHaveBeenCalledWith('s1');
+    });
+
+    // Switch to Bookings tab and verify booking search
+    await user.click(screen.getByRole('button', { name: /booking management/i }));
+    expect(await screen.findByText('bk-1')).toBeInTheDocument();
   });
 });
