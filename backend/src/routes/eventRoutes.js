@@ -11,6 +11,7 @@ import {
   updateEventSchema,
 } from '../validators/eventSchemas.js';
 import { bookTicketsSchema } from '../validators/bookingSchemas.js';
+import { eventIdRouteParamSchema } from '../validators/seatSchemas.js';
 import {
   addSeats,
   createEvent,
@@ -21,6 +22,7 @@ import {
   updateEvent,
 } from '../controllers/eventController.js';
 import { bookTickets } from '../controllers/bookingController.js';
+import { getEventShowtimes } from '../controllers/showtimeController.js';
 
 const router = Router();
 
@@ -29,6 +31,11 @@ router.get(
   '/search',
   validateRequest(searchEventsQuerySchema, 'query'),
   searchUpcomingEvents
+);
+router.get(
+  '/:eventId/showtimes',
+  validateRequest(eventIdRouteParamSchema, 'params'),
+  getEventShowtimes
 );
 router.get('/:id', validateRequest(eventIdParamSchema, 'params'), getEventById);
 

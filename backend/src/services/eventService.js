@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import ApiError from '../utils/ApiError.js';
 import eventRepository from '../repositories/eventRepository.js';
+import Showtime from '../models/Showtime.js';
+import Seat from '../models/Seat.js';
 import { escapeRegex } from '../validators/eventSchemas.js';
 
 const defaultBookingChecker = {
@@ -137,7 +139,14 @@ export const eventService = {
       );
     }
 
-    return repo.deleteById(id);
+    const deleted = await repo.deleteById(id);
+    if (repo === eventRepository) {
+      await Promise.all([
+        Showtime.deleteMany({ event: id }).exec(),
+        Seat.deleteMany({ event: id }).exec(),
+      ]);
+    }
+    return deleted;
   },
 
   async addSeats(id, seats, repo = eventRepository) {

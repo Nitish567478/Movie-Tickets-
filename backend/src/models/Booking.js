@@ -1,5 +1,37 @@
 import mongoose from 'mongoose';
 
+const bookedSeatSnapshotSchema = new mongoose.Schema(
+  {
+    seatId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Seat',
+      required: true,
+    },
+    seatNumber: {
+      type: String,
+      required: true,
+    },
+    row: {
+      type: String,
+      required: true,
+    },
+    section: {
+      type: String,
+      required: true,
+    },
+    category: {
+      type: String,
+      required: true,
+    },
+    priceAtBooking: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new mongoose.Schema(
   {
     user: {
@@ -13,6 +45,11 @@ const bookingSchema = new mongoose.Schema(
       ref: 'Event',
       required: true,
       index: true,
+    },
+    showtime: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Showtime',
+      default: null,
     },
     tickets: {
       type: Number,
@@ -28,10 +65,24 @@ const bookingSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    subtotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    charges: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     totalPrice: {
       type: Number,
       required: true,
       min: 0,
+    },
+    seats: {
+      type: [bookedSeatSnapshotSchema],
+      default: [],
     },
     bookedAt: {
       type: Date,
@@ -52,6 +103,7 @@ const bookingSchema = new mongoose.Schema(
       eventCode: String,
       name: String,
       venue: String,
+      theatreLocation: String,
       category: String,
       startsAt: Date,
     },

@@ -15,6 +15,16 @@ export const bookTickets = asyncHandler(async (req, res) => {
   });
 });
 
+export const confirmBooking = asyncHandler(async (req, res) => {
+  const result = await bookingService.confirmSeatBooking(req.user.id, req.body);
+
+  res.status(201).json({
+    success: true,
+    message: 'Booking confirmed',
+    data: result,
+  });
+});
+
 export const getMyBookings = asyncHandler(async (req, res) => {
   const result = await bookingService.getMyBookings(req.user.id, req.query);
 

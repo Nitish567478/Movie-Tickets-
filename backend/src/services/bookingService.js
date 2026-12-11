@@ -2,6 +2,11 @@ import ApiError from '../utils/ApiError.js';
 import runInTransaction from '../utils/transaction.js';
 import eventRepository from '../repositories/eventRepository.js';
 import bookingRepository from '../repositories/bookingRepository.js';
+import seatRepository from '../repositories/seatRepository.js';
+import {
+  calculateSeatTotals,
+  syncShowtimeAndEventCounts,
+} from './seatService.js';
 
 export function calculateBookingTotal(ticketPrice, tickets) {
   return Math.round(ticketPrice * tickets * 100) / 100;
@@ -92,6 +97,8 @@ export const bookingService = {
           event: eventId,
           tickets,
           ticketPriceAtBooking,
+          subtotal: totalPrice,
+          charges: 0,
           totalPrice,
           bookedAt: now,
           status: 'confirmed',
@@ -100,6 +107,7 @@ export const bookingService = {
             eventCode: updatedEvent.eventCode,
             name: updatedEvent.name,
             venue: updatedEvent.venue,
+            theatreLocation: updatedEvent.theatreLocation || '',
             category: updatedEvent.category,
             startsAt: updatedEvent.startsAt,
           },
@@ -112,6 +120,188 @@ export const bookingService = {
         availableSeats: updatedEvent.availableSeats,
       };
     });
+  },
+
+  async confirmSeatBooking(
+    userId,
+    { showtimeId, seatIds, requestedQuantity }
+  ) {
+    const uniqueSeatIds = [...new Set(seatIds)];
+
+    if (
+      requestedQuantity !== undefined &&
+      uniqueSeatIds.length !== requestedQuantity
+    ) {
+      throw new ApiError(
+        400,
+        `Please select exactly ${requestedQuantity} seat(s) to confirm booking`
+      );
+    }
+
+    try {
+      const confirmed = await runInTransaction(async (session) => {
+        const now = new Date();
+        const showtime = await seatRepository.findShowtimeById(
+          showtimeId,
+          session
+        );
+        if (!showtime) {
+          throw new ApiError(404, 'Showtime not found');
+        }
+
+        const event = await eventRepository.findById(showtime.event, session);
+        if (!event) {
+          throw new ApiError(404, 'Event not found');
+        }
+
+        if (new Date(showtime.startsAt) <= now) {
+          throw new ApiError(
+            409,
+            'Cannot book tickets for a showtime that has already started'
+          );
+        }
+
+        await seatRepository.releaseExpiredHolds(showtimeId, now, session);
+
+        const maxLimit = showtime.seatConfig?.maxSeatsPerBooking || 10;
+        if (uniqueSeatIds.length > maxLimit) {
+          throw new ApiError(
+            400,
+            `You can book at most ${maxLimit} seats per booking`
+          );
+        }
+
+        const seats = await seatRepository.findSeatsByIdsForShowtime(
+          showtimeId,
+          uniqueSeatIds,
+          session
+        );
+        if (seats.length !== uniqueSeatIds.length) {
+          throw new ApiError(
+            404,
+            'One or more selected seats do not belong to this showtime'
+          );
+        }
+
+        for (const seat of seats) {
+          if (seat.status === 'booked') {
+            throw new ApiError(
+              409,
+              `Seat ${seat.seatNumber} is already booked`
+            );
+          }
+          if (seat.status === 'blocked') {
+            throw new ApiError(
+              409,
+              `Seat ${seat.seatNumber} is blocked by administrator`
+            );
+          }
+          if (seat.status === 'held' && seat.heldBy?.toString() !== userId) {
+            throw new ApiError(
+              409,
+              `Seat ${seat.seatNumber} is currently held by another user`
+            );
+          }
+          if (
+            seat.status !== 'held' ||
+            !seat.holdExpiresAt ||
+            seat.holdExpiresAt <= now
+          ) {
+            throw new ApiError(
+              409,
+              `Your hold on seat ${seat.seatNumber} has expired. Please reselect seats.`
+            );
+          }
+        }
+
+        const updateResult = await seatRepository.markSeatsBookedFromHold(
+          showtimeId,
+          uniqueSeatIds,
+          userId,
+          now,
+          session
+        );
+        if (updateResult.modifiedCount !== uniqueSeatIds.length) {
+          throw new ApiError(
+            409,
+            'One or more selected seats are no longer available'
+          );
+        }
+
+        const { subtotal, charges, totalPrice } = calculateSeatTotals(
+          seats,
+          event.convenienceFee || 0
+        );
+        const avgPrice =
+          Math.round((subtotal / seats.length) * 100) / 100;
+
+        const seatSnapshots = seats.map((seat) => ({
+          seatId: seat._id,
+          seatNumber: seat.seatNumber,
+          row: seat.row,
+          section: seat.section,
+          category: seat.category,
+          priceAtBooking: seat.price,
+        }));
+
+        const booking = await bookingRepository.createWithSession(
+          {
+            user: userId,
+            event: event._id,
+            showtime: showtime._id,
+            tickets: seats.length,
+            ticketPriceAtBooking: avgPrice,
+            subtotal,
+            charges,
+            totalPrice,
+            seats: seatSnapshots,
+            bookedAt: now,
+            status: 'confirmed',
+            cancelledAt: null,
+            eventSnapshot: {
+              eventCode: event.eventCode,
+              name: event.name,
+              venue: showtime.theatreName || event.venue,
+              theatreLocation:
+                showtime.theatreLocation || event.theatreLocation || '',
+              category: event.category,
+              startsAt: showtime.startsAt,
+            },
+          },
+          session
+        );
+
+        await seatRepository.attachBookingToSeats(
+          uniqueSeatIds,
+          booking._id,
+          session
+        );
+        const summary = await syncShowtimeAndEventCounts(showtimeId, session);
+
+        return {
+          bookingId: booking._id,
+          availableSeats: summary.availableCount,
+        };
+      });
+
+      const populatedBooking = await bookingRepository.findByIdPopulated(
+        confirmed.bookingId
+      );
+
+      return {
+        booking: populatedBooking,
+        availableSeats: confirmed.availableSeats,
+      };
+    } catch (err) {
+      // Release any active holds owned by this user on failed confirmation.
+      try {
+        await seatRepository.releaseUserHolds(showtimeId, userId, uniqueSeatIds);
+        await syncShowtimeAndEventCounts(showtimeId);
+      } catch {
+        // Ignore cleanup errors so primary failure is reported.
+      }
+      throw err;
+    }
   },
 
   async getMyBookings(userId, { page = 1, limit = 10 } = {}) {
@@ -152,18 +342,34 @@ export const bookingService = {
         throw new ApiError(409, 'Booking is already cancelled');
       }
 
-      const updatedEvent = await eventRepository.incrementSeats(
-        event._id,
-        cancelledBooking.tickets,
-        session
-      );
-      if (!updatedEvent) {
-        throw new ApiError(409, 'Associated event is no longer available');
+      let availableSeats;
+      if (existingBooking.seats && existingBooking.seats.length > 0 && existingBooking.showtime) {
+        const seatIds = existingBooking.seats.map((s) => s.seatId);
+        await seatRepository.releaseBookedSeatsForBooking(
+          bookingId,
+          seatIds,
+          session
+        );
+        const summary = await syncShowtimeAndEventCounts(
+          existingBooking.showtime,
+          session
+        );
+        availableSeats = summary.availableCount;
+      } else {
+        const updatedEvent = await eventRepository.incrementSeats(
+          event._id,
+          cancelledBooking.tickets,
+          session
+        );
+        if (!updatedEvent) {
+          throw new ApiError(409, 'Associated event is no longer available');
+        }
+        availableSeats = updatedEvent.availableSeats;
       }
 
       return {
         bookingId: cancelledBooking._id,
-        availableSeats: updatedEvent.availableSeats,
+        availableSeats,
       };
     });
 

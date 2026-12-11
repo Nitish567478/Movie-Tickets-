@@ -76,6 +76,24 @@ const baseEventFields = {
     .trim()
     .min(1, 'venue is required')
     .max(150, 'venue must be at most 150 characters'),
+  theatreLocation: z
+    .string()
+    .trim()
+    .max(150, 'theatreLocation must be at most 150 characters')
+    .optional()
+    .default(''),
+  language: z
+    .string()
+    .trim()
+    .max(60, 'language must be at most 60 characters')
+    .optional()
+    .default(''),
+  genre: z
+    .string()
+    .trim()
+    .max(80, 'genre must be at most 80 characters')
+    .optional()
+    .default(''),
   category: categorySchema,
   startsAt: isoTimestampSchema,
   durationMinutes: z
@@ -92,6 +110,12 @@ const baseEventFields = {
     })
     .finite('ticketPrice must be a finite number')
     .min(0, 'ticketPrice cannot be negative'),
+  convenienceFee: z
+    .number()
+    .finite('convenienceFee must be a finite number')
+    .min(0, 'convenienceFee cannot be negative')
+    .optional()
+    .default(0),
   totalSeats: z
     .number({
       invalid_type_error: 'totalSeats must be a whole number',

@@ -37,6 +37,24 @@ const eventSchema = new mongoose.Schema(
       trim: true,
       maxlength: 150,
     },
+    theatreLocation: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 150,
+    },
+    language: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 60,
+    },
+    genre: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 80,
+    },
     category: {
       type: String,
       required: true,
@@ -58,6 +76,11 @@ const eventSchema = new mongoose.Schema(
       type: Number,
       required: true,
       min: 0,
+    },
+    convenienceFee: {
+      type: Number,
+      min: 0,
+      default: 0,
     },
     totalSeats: {
       type: Number,
