@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import mongoose from 'mongoose';
 import { connectDatabase } from '../../src/config/database.js';
+import { getUploadedPosterUrl } from '../../src/middleware/uploadEventPoster.js';
 
 describe('database connection configuration', () => {
   beforeEach(() => {
@@ -32,5 +33,28 @@ describe('database connection configuration', () => {
         serverSelectionTimeoutMS: 10000,
       })
     );
+  });
+
+  it('uses PUBLIC_API_URL or RENDER_EXTERNAL_URL for uploaded poster URLs', () => {
+    const prevPublic = process.env.PUBLIC_API_URL;
+    const prevRender = process.env.RENDER_EXTERNAL_URL;
+    delete process.env.PUBLIC_API_URL;
+    process.env.RENDER_EXTERNAL_URL = 'https://movie-tickets-1.onrender.com/';
+
+    try {
+      expect(getUploadedPosterUrl('poster.png')).toBe(
+        'https://movie-tickets-1.onrender.com/uploads/poster.png'
+      );
+
+      process.env.PUBLIC_API_URL = 'https://custom.stagepass.example';
+      expect(getUploadedPosterUrl('poster.png')).toBe(
+        'https://custom.stagepass.example/uploads/poster.png'
+      );
+    } finally {
+      if (prevPublic !== undefined) process.env.PUBLIC_API_URL = prevPublic;
+      else delete process.env.PUBLIC_API_URL;
+      if (prevRender !== undefined) process.env.RENDER_EXTERNAL_URL = prevRender;
+      else delete process.env.RENDER_EXTERNAL_URL;
+    }
   });
 });

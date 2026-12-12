@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: stagepass-backend
+    name: movie-tickets-1
     runtime: node
     rootDir: backend
     buildCommand: npm install
@@ -16,6 +16,6 @@ services:
       - key: CLIENT_URL
         sync: false
       - key: PUBLIC_API_URL
-        sync: false
+        value: https://movie-tickets-1.onrender.com
       - key: UPLOAD_DIR
         value: uploads

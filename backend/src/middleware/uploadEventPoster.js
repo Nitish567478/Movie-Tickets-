@@ -108,6 +108,7 @@ export function uploadEventPoster(request, response, next) {
 export function getUploadedPosterUrl(filename) {
   const apiBaseUrl =
     process.env.PUBLIC_API_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
     `http://localhost:${Number(process.env.PORT) || 5000}`;
   return `${apiBaseUrl.replace(/\/+$/, '')}/uploads/${encodeURIComponent(filename)}`;
 }
