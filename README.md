@@ -190,6 +190,14 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser.
 
+### 3. Render Cloud Deployment (Backend)
+When deploying `backend/` as a Render Web Service (also captured in [render.yaml](./render.yaml)):
+1. **Root Directory:** `backend`
+2. **Build Command:** `npm install`
+3. **Start Command:** `npm start` (do **not** use `npm run dev` in production, as `node --watch` waits on file changes instead of exiting on startup errors)
+4. **MongoDB Atlas Network Access:** In Atlas **Security -> Network Access**, allow Render's outbound connections (`0.0.0.0/0` / **Allow Access from Anywhere**), otherwise `mongoose.connect` will fail with an IP whitelist error before Render detects an open port.
+5. **Environment Variables:** Set `MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, and `PUBLIC_API_URL` in Render Environment Settings. The server binds explicitly to `0.0.0.0:${PORT}`.
+
 ---
 
 ## API Documentation
@@ -246,8 +254,8 @@ npm test
 ```
 
 Verified result:
-- **Test Files:** `18 passed (18)`
-- **Tests:** `85 passed (85)` (covering auth registration/login/JWT/admin role, event CRUD/search/publishing/poster uploads/deletion guard, transactional ticket quantity booking, interactive showtime seat layouts, 5-minute seat holds/expiry/release, server-side category pricing & snapshots, last-2-seats concurrency protection, rollback hold cleanup, owner-only cancellation + seat restoration, and admin user/seat/booking/analytics/settings workflows).
+- **Test Files:** `19 passed (19)`
+- **Tests:** `87 passed (87)` (covering auth registration/login/JWT/admin role, database connection validation, event CRUD/search/publishing/poster uploads/deletion guard, transactional ticket quantity booking, interactive showtime seat layouts, 5-minute seat holds/expiry/release, server-side category pricing & snapshots, last-2-seats concurrency protection, rollback hold cleanup, owner-only cancellation + seat restoration, and admin user/seat/booking/analytics/settings workflows).
 
 ### Frontend Tests & Build
 ```powershell
@@ -309,7 +317,7 @@ Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`)
 ### How Generated Code Was Reviewed & Verified
 - Reviewed all Mongoose schemas, compound unique indexes (`{ showtime: 1, seatNumber: 1 }`), Zod schemas, conditional atomic updates, transaction handlers, and React components for security and correctness.
 - Kept real credentials strictly in gitignored `backend/.env` and clean placeholders in `backend/.env.example`.
-- Executed the latest backend and frontend suites (**18 files / 85 backend tests; 7 files / 32 frontend tests**) and the frontend production build (`80 modules transformed`). Previous local E2E verification covered booking/cancellation and seat availability; the admin changes were additionally exercised through API integration and React tests.
+- Executed the latest backend and frontend suites (**19 files / 87 backend tests; 7 files / 32 frontend tests**) and the frontend production build (`80 modules transformed`). Previous local E2E verification covered booking/cancellation and seat availability; the admin changes were additionally exercised through API integration and React tests.
 
 ### Impact on Development Workflow
 - Accelerated boilerplate, test case brainstorming, and documentation while keeping strict TDD discipline and manual verification at every stage.
