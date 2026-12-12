@@ -115,21 +115,21 @@ export default function SearchFilters({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5"
+      className="atlas-search"
       aria-label="Event search and filters"
     >
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-        <div>
+      <div className="atlas-search__bar">
+        <div className="atlas-search__field">
           <label
             htmlFor="filter-name"
-            className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            className="sr-only"
           >
-            Search by event name
+            Search by event name or movie title
           </label>
-          <div className="relative mt-1.5">
+          <div className="relative">
             <svg
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737983]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -148,15 +148,15 @@ export default function SearchFilters({
               list="stagepass-event-suggestions"
               value={filters.name}
               onChange={handleChange}
-              placeholder="Search movies, concerts and events..."
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+              placeholder="Search events, movies or venues..."
+              className="atlas-search__input"
             />
             {filters.name && (
               <button
                 type="button"
                 aria-label="Clear event name"
                 onClick={() => handleClearField('name')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="atlas-search__clear"
               >
                 &times;
               </button>
@@ -169,17 +169,17 @@ export default function SearchFilters({
           </div>
         </div>
 
-        <div>
+        <div className="atlas-search__field atlas-search__field--venue">
           <label
             htmlFor="filter-venue"
-            className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
+            className="sr-only"
           >
             Venue
           </label>
-          <div className="relative mt-1.5">
+          <div className="relative">
             <svg
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737983]"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -204,14 +204,14 @@ export default function SearchFilters({
               value={filters.venue}
               onChange={handleChange}
               placeholder="Search by venue..."
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+              className="atlas-search__input"
             />
             {filters.venue && (
               <button
                 type="button"
                 aria-label="Clear venue"
                 onClick={() => handleClearField('venue')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="atlas-search__clear"
               >
                 &times;
               </button>
@@ -224,36 +224,22 @@ export default function SearchFilters({
           </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="filter-category"
-            className="block text-xs font-semibold uppercase tracking-wide text-slate-600"
-          >
-            Category
-          </label>
-          <select
-            id="filter-category"
-            name="category"
-            value={filters.category}
-            onChange={handleChange}
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
-          >
-            {CATEGORY_OPTIONS.map((cat) => (
-              <option key={cat.value || 'all'} value={cat.value}>
-                {cat.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="atlas-search__submit"
+        >
+          Search
+        </button>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="atlas-search__tools">
         <button
           type="button"
           aria-expanded={advancedOpen}
           aria-controls="advanced-filters-panel"
           onClick={() => setAdvancedOpen((prev) => !prev)}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-violet-200 hover:bg-violet-50 hover:text-violet-800"
+          className="atlas-search__advanced"
         >
           <svg
             aria-hidden="true"
@@ -271,7 +257,7 @@ export default function SearchFilters({
           </svg>
           <span>Advanced Filters</span>
           {advancedActiveCount > 0 && (
-            <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-violet-700 px-1 text-[10px] font-bold text-white">
+            <span className="atlas-search__count">
               {advancedActiveCount}
             </span>
           )}
@@ -293,21 +279,14 @@ export default function SearchFilters({
           </svg>
         </button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div>
           <button
             type="button"
             disabled={loading}
             onClick={handleClear}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+            className="atlas-search__reset"
           >
             Reset
-          </button>
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded-xl bg-violet-700 px-5 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            Apply Filters
           </button>
         </div>
       </div>
@@ -315,7 +294,7 @@ export default function SearchFilters({
       {advancedOpen && (
         <div
           id="advanced-filters-panel"
-          className="mt-4 grid grid-cols-1 gap-3.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-4"
+          className="atlas-search__advanced-panel"
         >
           <div>
             <label
@@ -339,7 +318,7 @@ export default function SearchFilters({
                 value={filters.minPrice}
                 onChange={handleChange}
                 placeholder="0"
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-7 pr-2.5 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+                className="atlas-search__advanced-input"
               />
             </div>
           </div>
@@ -366,7 +345,7 @@ export default function SearchFilters({
                 value={filters.maxPrice}
                 onChange={handleChange}
                 placeholder="5000"
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-7 pr-2.5 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+                className="atlas-search__advanced-input"
               />
             </div>
           </div>
@@ -384,7 +363,7 @@ export default function SearchFilters({
               type="date"
               value={filters.fromDate}
               onChange={handleChange}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+              className="atlas-search__advanced-input mt-1.5"
             />
           </div>
 
@@ -401,7 +380,7 @@ export default function SearchFilters({
               type="date"
               value={filters.toDate}
               onChange={handleChange}
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-violet-600 focus:outline-2 focus:outline-violet-600"
+              className="atlas-search__advanced-input mt-1.5"
             />
           </div>
         </div>
@@ -409,7 +388,7 @@ export default function SearchFilters({
 
       {activeEntries.length > 0 && (
         <div
-          className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+          className="atlas-search__active"
           aria-label="Active filters"
         >
           <span className="text-xs font-medium text-slate-500">
@@ -428,7 +407,7 @@ export default function SearchFilters({
                 key={key}
                 type="button"
                 onClick={() => handleClearField(key)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-xs font-medium text-violet-800 transition-colors hover:bg-violet-100"
+                className="atlas-search__chip"
               >
                 <span>
                   {FILTER_LABELS[key]}: {displayValue}

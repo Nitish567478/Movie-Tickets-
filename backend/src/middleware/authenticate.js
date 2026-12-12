@@ -35,6 +35,9 @@ export const authenticate = async (req, _res, next) => {
     if (!user) {
       return next(new ApiError(401, 'Authentication token is no longer valid'));
     }
+    if (user.isActive === false) {
+      return next(new ApiError(403, 'This account has been deactivated'));
+    }
 
     req.user = toSafeUser(user);
     return next();

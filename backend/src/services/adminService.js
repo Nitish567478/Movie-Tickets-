@@ -3,6 +3,11 @@ import Showtime from '../models/Showtime.js';
 import Seat from '../models/Seat.js';
 import Booking from '../models/Booking.js';
 import AuditLog from '../models/AuditLog.js';
+import User from '../models/User.js';
+import Setting from '../models/Setting.js';
+import bcrypt from 'bcryptjs';
+import ApiError from '../utils/ApiError.js';
+import { runInTransaction } from '../utils/transaction.js';
 import seatRepository from '../repositories/seatRepository.js';
 import { ensureDefaultShowtimeForEvent, syncShowtimeAndEventCounts } from './seatService.js';
 import { escapeRegex } from '../validators/eventSchemas.js';
@@ -161,6 +166,159 @@ export const adminService = {
     };
   },
 
+  async getAdminUsers({
+    search = '',
+    status = 'all',
+    role = 'all',
+    page = 1,
+    limit = 20,
+  } = {}) {
+    const conditions = [];
+    const trimmedSearch = search.trim();
+    if (trimmedSearch) {
+      const regex = new RegExp(escapeRegex(trimmedSearch), 'i');
+      conditions.push({ $or: [{ name: regex }, { email: regex }] });
+    }
+    if (status === 'active') {
+      conditions.push({
+        $or: [{ isActive: true }, { isActive: { $exists: false } }],
+      });
+    } else if (status === 'inactive') {
+      conditions.push({ isActive: false });
+    }
+    if (role !== 'all') conditions.push({ role });
+
+    const filter =
+      conditions.length > 1
+        ? { $and: conditions }
+        : conditions[0] || {};
+    const skip = (page - 1) * limit;
+
+    const [users, total, allUsers, bookingStats] = await Promise.all([
+      User.find(filter)
+        .select('name email role isActive createdAt')
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      User.countDocuments(filter).exec(),
+      User.find({}).select('isActive').lean().exec(),
+      Booking.aggregate([
+        {
+          $group: {
+            _id: '$user',
+            bookingCount: { $sum: 1 },
+            confirmedBookings: {
+              $sum: { $cond: [{ $eq: ['$status', 'confirmed'] }, 1, 0] },
+            },
+            tickets: {
+              $sum: {
+                $cond: [
+                  { $eq: ['$status', 'confirmed'] },
+                  { $ifNull: ['$tickets', 0] },
+                  0,
+                ],
+              },
+            },
+            lastBookingAt: { $max: '$bookedAt' },
+          },
+        },
+      ]).exec(),
+    ]);
+
+    const statsByUserId = new Map(
+      bookingStats.map((item) => [item._id.toString(), item])
+    );
+    const safeUsers = users.map((user) => {
+      const stats = statsByUserId.get(user._id.toString());
+      return {
+        ...user,
+        isActive: user.isActive !== false,
+        bookingCount: stats?.bookingCount || 0,
+        confirmedBookings: stats?.confirmedBookings || 0,
+        tickets: stats?.tickets || 0,
+        lastBookingAt: stats?.lastBookingAt || null,
+      };
+    });
+
+    const activeUsers = allUsers.filter((user) => user.isActive !== false).length;
+    return {
+      users: safeUsers,
+      stats: {
+        total: allUsers.length,
+        active: activeUsers,
+        inactive: allUsers.length - activeUsers,
+      },
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
+  },
+
+  async getAdminUser(userId) {
+    const user = await User.findById(userId)
+      .select('name email role isActive createdAt')
+      .lean()
+      .exec();
+    if (!user) throw new ApiError(404, 'User not found');
+
+    const bookings = await Booking.find({ user: userId })
+      .select('tickets seats status bookedAt cancelledAt eventSnapshot')
+      .populate('event', 'eventCode name venue category startsAt')
+      .populate('showtime', 'theatreName startsAt')
+      .sort({ bookedAt: -1, _id: -1 })
+      .lean()
+      .exec();
+
+    return {
+      user: { ...user, isActive: user.isActive !== false },
+      bookings,
+    };
+  },
+
+  async updateAdminUserStatus(actorId, userId, isActive) {
+    return runInTransaction(async (session) => {
+      const user = await User.findById(userId).session(session).exec();
+      if (!user) throw new ApiError(404, 'User not found');
+      if (user.role === 'admin') {
+        throw new ApiError(409, 'Admin accounts cannot be deactivated');
+      }
+      if (actorId === userId && !isActive) {
+        throw new ApiError(409, 'You cannot deactivate your own account');
+      }
+
+      user.isActive = isActive;
+      await user.save({ session });
+      await AuditLog.create(
+        [
+          {
+            actor: actorId,
+            action: isActive ? 'user_activated' : 'user_deactivated',
+            targetType: 'user',
+            targetId: userId,
+            details: { email: user.email, isActive },
+          },
+        ],
+        { session }
+      );
+
+      return {
+        user: {
+          _id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          isActive: user.isActive,
+          createdAt: user.createdAt,
+        },
+      };
+    });
+  },
+
   async getAdminSeats({ eventId = '', showtimeId = '' } = {}) {
     await seatRepository.releaseExpiredHolds(null, new Date());
 
@@ -287,9 +445,17 @@ export const adminService = {
     };
   },
 
-  async getAdminAnalytics() {
+  async getAdminAnalytics({ fromDate = '', toDate = '' } = {}) {
     const now = new Date();
     await seatRepository.releaseExpiredHolds(null, now);
+
+    const bookingDateFilter = {};
+    if (fromDate) bookingDateFilter.$gte = new Date(fromDate);
+    if (toDate) bookingDateFilter.$lte = new Date(toDate);
+    const bookingFilter =
+      Object.keys(bookingDateFilter).length > 0
+        ? { bookedAt: bookingDateFilter }
+        : {};
 
     const [allEvents, allShowtimes, allSeats, allBookings, auditLogs] =
       await Promise.all([
@@ -299,8 +465,9 @@ export const adminService = {
           .lean()
           .exec(),
         Seat.find({}).lean().exec(),
-        Booking.find({})
+        Booking.find(bookingFilter)
           .populate('event', 'eventCode name category startsAt')
+          .populate('user', 'name email role')
           .lean()
           .exec(),
         AuditLog.find({})
@@ -311,7 +478,15 @@ export const adminService = {
           .exec(),
       ]);
 
+    const allUsers = await User.find({})
+      .select('name email role isActive createdAt')
+      .lean()
+      .exec();
+
     const totalMovies = allEvents.filter((e) => e.category === 'movie').length;
+    const upcomingEvents = allEvents.filter(
+      (event) => new Date(event.startsAt) > now
+    ).length;
 
     let availableSeats = 0;
     let bookedSeats = 0;
@@ -347,6 +522,7 @@ export const adminService = {
     const monthlyMap = new Map();
     const movieMap = new Map();
     const showtimeMap = new Map();
+    const userActivityMap = new Map();
 
     for (const b of allBookings) {
       if (b.status === 'confirmed') {
@@ -378,6 +554,30 @@ export const adminService = {
 
       const evName = b.event?.name || b.eventSnapshot?.name || 'Event';
       incBucket(movieMap, evName);
+
+      if (b.user?.role !== 'admin') {
+        const userId = b.user?._id?.toString();
+        if (userId) {
+          const activity = userActivityMap.get(userId) || {
+            userId,
+            name: b.user.name,
+            email: b.user.email,
+            bookingCount: 0,
+            tickets: 0,
+            lastBookingAt: null,
+          };
+          activity.bookingCount += 1;
+          if (b.status === 'confirmed') activity.tickets += b.tickets || 0;
+          const bookedAt = new Date(b.bookedAt || b.createdAt);
+          if (
+            !activity.lastBookingAt ||
+            bookedAt > new Date(activity.lastBookingAt)
+          ) {
+            activity.lastBookingAt = bookedAt;
+          }
+          userActivityMap.set(userId, activity);
+        }
+      }
 
       if (b.showtime) {
         incBucket(showtimeMap, b.showtime.toString());
@@ -424,9 +624,39 @@ export const adminService = {
         ? Math.round((bookedSeats / totalTheatreSeats) * 1000) / 10
         : 0;
 
+    const registrationMap = new Map();
+    const from = fromDate ? new Date(fromDate) : null;
+    const to = toDate ? new Date(toDate) : null;
+    let newRegistrations = 0;
+    for (const user of allUsers) {
+      const createdAt = new Date(user.createdAt);
+      if (
+        Number.isNaN(createdAt.getTime()) ||
+        (from && createdAt < from) ||
+        (to && createdAt > to)
+      ) {
+        continue;
+      }
+      newRegistrations += 1;
+      const month = createdAt.toISOString().slice(0, 7);
+      registrationMap.set(month, (registrationMap.get(month) || 0) + 1);
+    }
+
+    const activeUsers = allUsers.filter((user) => user.isActive !== false).length;
+    const mostActiveUsers = Array.from(userActivityMap.values())
+      .sort(
+        (a, b) =>
+          b.bookingCount - a.bookingCount ||
+          b.tickets - a.tickets ||
+          a.name.localeCompare(b.name)
+      )
+      .slice(0, 10);
+
     return {
       stats: {
         totalEvents: allEvents.length,
+        upcomingEvents,
+        completedEvents: allEvents.length - upcomingEvents,
         totalMovies,
         totalShowtimes: allShowtimes.length,
         totalTheatreSeats,
@@ -440,6 +670,10 @@ export const adminService = {
         totalTicketsSold,
         seatOccupancyPct,
         totalRevenue: Math.round(totalRevenue * 100) / 100,
+        totalUsers: allUsers.length,
+        activeUsers,
+        inactiveUsers: allUsers.length - activeUsers,
+        newRegistrations,
       },
       dailyBookings: Array.from(dailyMap.values()).sort((a, b) =>
         a.label.localeCompare(b.label)
@@ -459,7 +693,135 @@ export const adminService = {
         confirmed: confirmedBookings,
         cancelled: cancelledBookings,
       },
+      userGrowth: Array.from(registrationMap, ([label, registrations]) => ({
+        label,
+        registrations,
+      })).sort((a, b) => a.label.localeCompare(b.label)),
+      mostActiveUsers,
       auditLogs,
+    };
+  },
+
+  async getAdminSettings(adminUserId) {
+    const [settings, adminUser] = await Promise.all([
+      Setting.getPlatformSettings(),
+      User.findById(adminUserId).select('name email role').lean().exec(),
+    ]);
+
+    if (!adminUser) {
+      throw new ApiError(404, 'Admin account not found');
+    }
+
+    return {
+      settings,
+      adminProfile: {
+        id: adminUser._id.toString(),
+        name: adminUser.name,
+        email: adminUser.email,
+        role: adminUser.role,
+      },
+    };
+  },
+
+  async updateAdminSettings(adminUserId, payload = {}) {
+    const adminUser = await User.findById(adminUserId)
+      .select('+passwordHash')
+      .exec();
+    if (!adminUser) {
+      throw new ApiError(404, 'Admin account not found');
+    }
+
+    const updatedFields = [];
+
+    if (payload.newPassword) {
+      const validCurrent = await bcrypt.compare(
+        payload.currentPassword || '',
+        adminUser.passwordHash
+      );
+      if (!validCurrent) {
+        throw new ApiError(401, 'Current password is incorrect');
+      }
+      adminUser.passwordHash = await bcrypt.hash(payload.newPassword, 10);
+      updatedFields.push('password');
+    }
+
+    if (payload.adminName && payload.adminName !== adminUser.name) {
+      adminUser.name = payload.adminName.trim();
+      updatedFields.push('adminName');
+    }
+
+    if (payload.adminEmail) {
+      const normalizedEmail = payload.adminEmail.trim().toLowerCase();
+      if (normalizedEmail !== adminUser.email) {
+        const conflict = await User.findOne({
+          email: normalizedEmail,
+          _id: { $ne: adminUser._id },
+        })
+          .lean()
+          .exec();
+        if (conflict) {
+          throw new ApiError(409, 'Email is already registered');
+        }
+        adminUser.email = normalizedEmail;
+        updatedFields.push('adminEmail');
+      }
+    }
+
+    if (
+      updatedFields.includes('password') ||
+      updatedFields.includes('adminName') ||
+      updatedFields.includes('adminEmail')
+    ) {
+      await adminUser.save();
+    }
+
+    const settingUpdate = {};
+    for (const key of [
+      'maxTicketsPerBooking',
+      'seatHoldDurationMinutes',
+      'defaultEventVisibility',
+      'allowNewRegistrations',
+    ]) {
+      if (payload[key] !== undefined) {
+        settingUpdate[key] = payload[key];
+        updatedFields.push(key);
+      }
+    }
+
+    let settingDoc;
+    if (Object.keys(settingUpdate).length > 0) {
+      settingDoc = await Setting.findOneAndUpdate(
+        { key: 'platform' },
+        { $set: settingUpdate, $setOnInsert: { key: 'platform' } },
+        { new: true, upsert: true, runValidators: true }
+      )
+        .lean()
+        .exec();
+    } else {
+      settingDoc = await Setting.getPlatformSettings();
+    }
+
+    await AuditLog.create({
+      actor: adminUser._id,
+      action: 'SETTINGS_UPDATED',
+      targetType: 'setting',
+      targetId: 'platform',
+      details: { updatedFields },
+    });
+
+    return {
+      settings: {
+        maxTicketsPerBooking: settingDoc.maxTicketsPerBooking ?? 10,
+        seatHoldDurationMinutes: settingDoc.seatHoldDurationMinutes ?? 5,
+        defaultEventVisibility: settingDoc.defaultEventVisibility || 'published',
+        allowNewRegistrations: settingDoc.allowNewRegistrations !== false,
+      },
+      adminProfile: {
+        id: adminUser._id.toString(),
+        name: adminUser.name,
+        email: adminUser.email,
+        role: adminUser.role,
+      },
     };
   },
 };

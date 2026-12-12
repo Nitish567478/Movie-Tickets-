@@ -125,17 +125,20 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: /discover events\. experience more\./i,
+        name: /the world is better when experienced live/i,
       })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /explore events/i })
+      screen.getByRole('button', { name: /explore experiences/i })
     ).toBeInTheDocument();
 
+    // Ensure duplicate Category <select> was removed in favor of single Category Navigation
+    expect(screen.queryByRole('combobox', { name: /^category$/i })).not.toBeInTheDocument();
+
     const hero = screen.getByTestId('hero-stats');
-    expect(within(hero).getByText('4')).toBeInTheDocument();
+    expect(within(hero).getAllByText('4')).toHaveLength(2);
     expect(within(hero).getByText(/upcoming events/i)).toBeInTheDocument();
-    expect(within(hero).getByText(/4 categories/i)).toBeInTheDocument();
+    expect(within(hero).getByText(/categories represented/i)).toBeInTheDocument();
 
     expect(screen.getByText('80 / 100 Seats Available')).toBeInTheDocument();
     expect(screen.getByText('High Availability')).toBeInTheDocument();
@@ -238,7 +241,7 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     await screen.findByText('Kalki 2898 AD');
 
     expect(
-      screen.getByPlaceholderText(/search movies, concerts and events/i)
+      screen.getByPlaceholderText(/search events, movies or venues/i)
     ).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/search by venue/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/min price/i)).not.toBeInTheDocument();
@@ -251,7 +254,7 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
 
     await user.type(screen.getByLabelText(/min price/i), '900');
     await user.type(screen.getByLabelText(/max price/i), '300');
-    await user.click(screen.getByRole('button', { name: /apply filters/i }));
+    await user.click(screen.getByRole('button', { name: /^search$/i }));
     expect(
       screen.getByText(/minimum price cannot exceed maximum price/i)
     ).toBeInTheDocument();
@@ -266,7 +269,7 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     await user.click(screen.getByRole('button', { name: /^reset$/i }));
     await user.type(screen.getByLabelText(/from date/i), '2027-06-15');
     await user.type(screen.getByLabelText(/to date/i), '2027-06-10');
-    await user.click(screen.getByRole('button', { name: /apply filters/i }));
+    await user.click(screen.getByRole('button', { name: /^search$/i }));
     expect(
       screen.getByText(/from date cannot be after to date/i)
     ).toBeInTheDocument();
@@ -323,12 +326,12 @@ describe('StagePass Homepage UI/UX Enhancements', () => {
     expect(await screen.findByText('Kalki 2898 AD')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/search by event name/i), 'NonExistent');
-    await user.click(screen.getByRole('button', { name: /apply filters/i }));
+    await user.click(screen.getByRole('button', { name: /^search$/i }));
     expect(
-      await screen.findByText(/no upcoming events found/i)
+      await screen.findByText(/no upcoming experiences found/i)
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /clear filters/i }));
+    await user.click(screen.getByRole('button', { name: /reset discovery/i }));
     await waitFor(() => {
       expect(eventApi.fetchUpcomingEvents).toHaveBeenCalledTimes(3);
     });

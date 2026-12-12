@@ -16,6 +16,13 @@ export function canBookEvent(event, tickets, now = new Date()) {
   if (!event) {
     return { ok: false, statusCode: 404, message: 'Event not found' };
   }
+  if (event.status === 'draft') {
+    return {
+      ok: false,
+      statusCode: 409,
+      message: 'This event is not available for booking',
+    };
+  }
   if (new Date(event.startsAt) <= now) {
     return {
       ok: false,
@@ -152,6 +159,9 @@ export const bookingService = {
         const event = await eventRepository.findById(showtime.event, session);
         if (!event) {
           throw new ApiError(404, 'Event not found');
+        }
+        if (event.status === 'draft') {
+          throw new ApiError(409, 'This event is not available for booking');
         }
 
         if (new Date(showtime.startsAt) <= now) {

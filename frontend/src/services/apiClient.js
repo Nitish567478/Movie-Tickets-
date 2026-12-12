@@ -15,10 +15,9 @@ export class ApiClientError extends Error {
 
 export async function apiRequest(path, options = {}) {
   const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {}),
-  };
+  const isFormData =
+    typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const headers = { ...(isFormData ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) };
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;

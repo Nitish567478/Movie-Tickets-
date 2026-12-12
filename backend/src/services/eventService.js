@@ -38,7 +38,7 @@ export const eventService = {
   async listUpcomingEvents({ page, limit }, repo = eventRepository) {
     const now = new Date();
     return repo.findPaginated({
-      filter: { startsAt: { $gt: now } },
+      filter: { startsAt: { $gt: now }, status: { $ne: 'draft' } },
       page,
       limit,
     });
@@ -68,6 +68,7 @@ export const eventService = {
 
     const filter = {
       startsAt: startsAtFilter,
+      status: { $ne: 'draft' },
     };
 
     if (name) {
@@ -98,6 +99,9 @@ export const eventService = {
   async getEventById(id, repo = eventRepository) {
     const event = await repo.findById(id);
     if (!event) {
+      throw new ApiError(404, 'Event not found');
+    }
+    if (event.status === 'draft') {
       throw new ApiError(404, 'Event not found');
     }
     return event;

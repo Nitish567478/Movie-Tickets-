@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import LoadingState from '../LoadingState.jsx';
-import { formatCurrency, formatDateTime } from '../../utils/formatters.js';
+import { formatDateTime } from '../../utils/formatters.js';
 
 export default function AdminBookingManagementPanel({
   bookingData,
@@ -127,7 +127,6 @@ export default function AdminBookingManagementPanel({
                   <th className="py-2.5 pr-3">Showtime</th>
                   <th className="py-2.5 pr-3">Seats</th>
                   <th className="py-2.5 pr-3">Qty</th>
-                  <th className="py-2.5 pr-3">Total</th>
                   <th className="py-2.5 pr-3">Status</th>
                   <th className="py-2.5">Details</th>
                 </tr>
@@ -169,9 +168,6 @@ export default function AdminBookingManagementPanel({
                         : 'Qty-based'}
                     </td>
                     <td className="py-2.5 pr-3 font-medium">{b.tickets}</td>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-900">
-                      {formatCurrency(b.totalPrice)}
-                    </td>
                     <td className="py-2.5 pr-3">
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${
@@ -227,10 +223,6 @@ export default function AdminBookingManagementPanel({
               <strong>Status:</strong>{' '}
               <span className="capitalize">{selectedBooking.status}</span>
             </p>
-            <p>
-              <strong>Total Amount:</strong>{' '}
-              {formatCurrency(selectedBooking.totalPrice)}
-            </p>
           </div>
           {selectedBooking.seats && selectedBooking.seats.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
@@ -239,8 +231,7 @@ export default function AdminBookingManagementPanel({
                   key={s.seatNumber}
                   className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-800"
                 >
-                  {s.seatNumber} · {s.category} ·{' '}
-                  {formatCurrency(s.priceAtBooking)}
+                  {s.seatNumber} · {s.category}
                 </span>
               ))}
             </div>

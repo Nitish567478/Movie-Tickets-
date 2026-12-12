@@ -33,11 +33,18 @@ vi.mock('../src/services/eventApi.js', () => ({
   fetchAdminDashboard: vi.fn(),
   fetchAdminSeats: vi.fn(),
   fetchAdminBookings: vi.fn(),
+  fetchAdminUsers: vi.fn(),
+  fetchAdminUser: vi.fn(),
+  updateAdminEventStatus: vi.fn(),
+  updateAdminUserStatus: vi.fn(),
+  uploadAdminEventPoster: vi.fn(),
   fetchAdminAnalytics: vi.fn(),
   blockAdminSeat: vi.fn(),
   unblockAdminSeat: vi.fn(),
   updateShowtimeLayout: vi.fn(),
   updateShowtimePricing: vi.fn(),
+  fetchAdminSettings: vi.fn(),
+  updateAdminSettings: vi.fn(),
 }));
 
 const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -183,6 +190,198 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
     expect(
       screen.queryByRole('heading', { name: /admin dashboard/i })
     ).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /my bookings/i })).toBeInTheDocument();
+  });
+
+  it('hides My Bookings from navigation when logged in as admin', async () => {
+    window.localStorage.setItem('stagepass_token', 'admin-token');
+    window.localStorage.setItem(
+      'stagepass_user',
+      JSON.stringify({ id: 'a1', name: 'Admin User', email: 'a@b.com', role: 'admin' })
+    );
+    authApi.fetchCurrentUser.mockResolvedValueOnce({
+      id: 'a1',
+      name: 'Admin User',
+      email: 'a@b.com',
+      role: 'admin',
+    });
+    eventApi.fetchUpcomingEvents.mockResolvedValue({
+      events: [],
+      pagination: { page: 1, limit: 9, total: 0, totalPages: 0 },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByRole('link', { name: /admin dashboard/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /my bookings/i })).not.toBeInTheDocument();
+  });
+
+  it('uses the dedicated responsive admin shell without customer navigation', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('stagepass_token', 'admin-token');
+    window.localStorage.setItem(
+      'stagepass_user',
+      JSON.stringify({
+        id: 'admin-1',
+        name: 'StagePass Admin',
+        email: 'admin@example.com',
+        role: 'admin',
+      })
+    );
+    authApi.fetchCurrentUser.mockResolvedValueOnce({
+      id: 'admin-1',
+      name: 'StagePass Admin',
+      email: 'admin@example.com',
+      role: 'admin',
+    });
+    eventApi.fetchAdminDashboard.mockResolvedValueOnce({
+      stats: {},
+      events: [],
+      bookings: [],
+      categoryBreakdown: [],
+      recentActivity: [],
+    });
+    eventApi.fetchAdminAnalytics.mockResolvedValueOnce({ stats: {} });
+
+    render(
+      <MemoryRouter initialEntries={['/admin']}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Platform Overview' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('navigation', { name: 'Primary navigation' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /my bookings/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /my bookings/i })).not.toBeInTheDocument();
+
+    // Index numbers 01..07 should not be shown on sidebar links
+    const adminNav = screen.getByRole('navigation', { name: 'Admin control center' });
+    expect(within(adminNav).queryByText('01')).not.toBeInTheDocument();
+    expect(within(adminNav).queryByText('07')).not.toBeInTheDocument();
+
+    // Desktop sidebar toggle opens and closes cleanly
+    const desktopToggle = screen.getByRole('button', { name: /close admin sidebar/i });
+    expect(desktopToggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(desktopToggle);
+    const openDesktopToggle = screen.getByRole('button', { name: /open admin sidebar/i });
+    expect(openDesktopToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(openDesktopToggle);
+    expect(screen.getByRole('button', { name: /close admin sidebar/i })).toHaveAttribute('aria-expanded', 'true');
+
+    const menuButton = screen.getByRole('button', { name: 'Open admin menu' });
+    await user.click(menuButton);
+    expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: /user management/i }));
+    expect(
+      screen.getByRole('heading', { name: 'User Management', level: 1 })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /settings/i }));
+    expect(
+      screen.getByRole('heading', { name: 'Workspace policies' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no payment gateway/i)).toBeInTheDocument();
+  });
+
+  it('loads and updates admin platform and profile settings inside the Settings tab', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('stagepass_token', 'admin-token');
+    window.localStorage.setItem(
+      'stagepass_user',
+      JSON.stringify({
+        id: 'admin-1',
+        name: 'StagePass Admin',
+        email: 'admin@example.com',
+        role: 'admin',
+      })
+    );
+    authApi.fetchCurrentUser.mockResolvedValueOnce({
+      id: 'admin-1',
+      name: 'StagePass Admin',
+      email: 'admin@example.com',
+      role: 'admin',
+    });
+    eventApi.fetchAdminDashboard.mockResolvedValueOnce({
+      stats: {},
+      events: [],
+      bookings: [],
+      categoryBreakdown: [],
+      recentActivity: [],
+    });
+    eventApi.fetchAdminAnalytics.mockResolvedValueOnce({ stats: {} });
+    eventApi.fetchAdminSettings.mockResolvedValueOnce({
+      settings: {
+        maxTicketsPerBooking: 10,
+        seatHoldDurationMinutes: 5,
+        defaultEventVisibility: 'published',
+        allowNewRegistrations: true,
+      },
+      adminProfile: {
+        id: 'admin-1',
+        name: 'StagePass Admin',
+        email: 'admin@example.com',
+        role: 'admin',
+      },
+    });
+    eventApi.updateAdminSettings.mockResolvedValueOnce({
+      settings: {
+        maxTicketsPerBooking: 6,
+        seatHoldDurationMinutes: 8,
+        defaultEventVisibility: 'draft',
+        allowNewRegistrations: false,
+      },
+      adminProfile: {
+        id: 'admin-1',
+        name: 'Platform Director',
+        email: 'admin@example.com',
+        role: 'admin',
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/admin']}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Platform Overview' })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /settings/i }));
+    const maxTicketsInput = await screen.findByLabelText(/max tickets per booking/i);
+    expect(maxTicketsInput).toHaveValue(10);
+
+    await user.clear(maxTicketsInput);
+    await user.type(maxTicketsInput, '6');
+    const adminNameInput = screen.getByLabelText(/admin display name/i);
+    await user.clear(adminNameInput);
+    await user.type(adminNameInput, 'Platform Director');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+
+    await waitFor(() => {
+      expect(eventApi.updateAdminSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          maxTicketsPerBooking: 6,
+          adminName: 'Platform Director',
+        })
+      );
+    });
+    expect(await screen.findByText(/settings updated/i)).toBeInTheDocument();
   });
 
   it('renders real dashboard stats, bookings, activity, and allows admin event creation and add seats', async () => {
@@ -274,6 +473,36 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       ],
       activeHolds: [],
     });
+    eventApi.fetchAdminUsers.mockResolvedValue({
+      users: [
+        {
+          _id: 'u2',
+          name: 'Riya Shah',
+          email: 'riya@example.com',
+          role: 'user',
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          bookingCount: 1,
+          lastBookingAt: new Date().toISOString(),
+        },
+      ],
+      stats: { total: 1, active: 1, inactive: 0 },
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+    eventApi.fetchAdminUser.mockResolvedValue({
+      user: {
+        _id: 'u2',
+        name: 'Riya Shah',
+        email: 'riya@example.com',
+        role: 'user',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      },
+      bookings: [],
+    });
+    eventApi.updateAdminUserStatus.mockResolvedValue({
+      user: { _id: 'u2', name: 'Riya Shah', isActive: false },
+    });
     eventApi.fetchAdminDashboard.mockResolvedValue({
       stats: {
         totalEvents: 1,
@@ -345,6 +574,9 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       totalSeats: 79,
       availableSeats: 75,
     });
+    eventApi.uploadAdminEventPoster.mockResolvedValue({
+      event: { _id: 'e2', imageUrl: 'http://localhost:5000/uploads/poster.png' },
+    });
 
     render(
       <MemoryRouter>
@@ -364,6 +596,22 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       screen.getByText(/Aarav Kumar booked 4 ticket\(s\) for Existing Event/i)
     ).toBeInTheDocument();
 
+    for (const section of [
+      'Platform Overview',
+      'Event Management',
+      'Seat Management',
+      'Booking Management',
+      'User Management',
+      'Analytics',
+      'Settings',
+    ]) {
+      expect(
+        screen.getByRole('button', { name: new RegExp(section, 'i') })
+      ).toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole('button', { name: /event management/i }));
+    expect(await screen.findByText('Manage Events')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/event code/i), 'NEW-1');
     await user.type(screen.getByLabelText(/event name/i), 'New Tech Conf');
     await user.type(screen.getByLabelText(/venue/i), 'Expo Center');
@@ -376,14 +624,29 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
     await user.type(screen.getByLabelText(/ticket price/i), '600');
     await user.clear(screen.getByLabelText(/available seats/i));
     await user.type(screen.getByLabelText(/available seats/i), '120');
+    await user.upload(
+      screen.getByLabelText(/upload poster/i),
+      new File(['poster bytes'], 'poster.png', { type: 'image/png' })
+    );
 
     await user.click(screen.getByRole('button', { name: /create event/i }));
 
     await waitFor(() => {
       expect(eventApi.createEvent).toHaveBeenCalledTimes(1);
+      expect(eventApi.uploadAdminEventPoster).toHaveBeenCalledWith(
+        'e2',
+        expect.objectContaining({ name: 'poster.png' })
+      );
     });
 
     const row = screen.getAllByText('Existing Event')[0].closest('tr');
+    await user.click(within(row).getByRole('button', { name: /unpublish/i }));
+    await waitFor(() => {
+      expect(eventApi.updateAdminEventStatus).toHaveBeenCalledWith(
+        'e1',
+        'draft'
+      );
+    });
     const addSeatsInput = within(row).getByLabelText(/add seats for ADM-1/i);
     await user.type(addSeatsInput, '25');
     await user.click(within(row).getByRole('button', { name: /add seats/i }));
@@ -392,7 +655,7 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       expect(eventApi.addSeatsToEvent).toHaveBeenCalledWith('e1', 25);
     });
 
-    // Switch to Seat Management tab and block seat A1
+    // Switch to Seat Management and block seat A1.
     await user.click(screen.getByRole('button', { name: /seat management/i }));
     const blockBtn = await screen.findByRole('button', { name: /seat A1.*available/i });
     eventApi.blockAdminSeat.mockResolvedValueOnce({
@@ -404,8 +667,34 @@ describe('MyBookingsPage and Admin access/dashboard', () => {
       expect(eventApi.blockAdminSeat).toHaveBeenCalledWith('s1');
     });
 
-    // Switch to Bookings tab and verify booking search
+    // Verify booking management and account status controls.
     await user.click(screen.getByRole('button', { name: /booking management/i }));
     expect(await screen.findByText('bk-1')).toBeInTheDocument();
-  });
+
+    await user.click(screen.getByRole('button', { name: /user management/i }));
+    expect(await screen.findByText('riya@example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /view profile/i }));
+    expect(await screen.findByText('No booking history for this account.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Deactivate' }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /confirm deactivation/i })
+    );
+    await waitFor(() => {
+      expect(eventApi.updateAdminUserStatus).toHaveBeenCalledWith('u2', false);
+    });
+
+    await user.click(screen.getByRole('button', { name: /analytics/i }));
+    expect(await screen.findByText('User registrations over time')).toBeInTheDocument();
+    expect(screen.queryByText(/revenue|payment/i)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('From'), '2026-01-01');
+    await user.type(screen.getByLabelText('To'), '2026-01-31');
+    await user.click(screen.getByRole('button', { name: /apply date range/i }));
+    await waitFor(() => {
+      expect(eventApi.fetchAdminAnalytics).toHaveBeenLastCalledWith({
+        fromDate: expect.any(String),
+        toDate: expect.any(String),
+      });
+    });
+  }, 30000);
 });

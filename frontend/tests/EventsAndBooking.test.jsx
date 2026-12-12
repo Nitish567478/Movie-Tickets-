@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../src/context/AuthContext.jsx';
+import EventCard from '../src/components/EventCard.jsx';
 import EventsPage from '../src/pages/EventsPage.jsx';
 import EventDetailsPage from '../src/pages/EventDetailsPage.jsx';
 import * as eventApi from '../src/services/eventApi.js';
@@ -69,7 +70,7 @@ describe('EventsPage and EventDetailsPage', () => {
     );
 
     await user.type(screen.getByLabelText(/search by event name/i), 'Tech');
-    await user.click(screen.getByRole('button', { name: /apply filters/i }));
+    await user.click(screen.getByRole('button', { name: /^search$/i }));
 
     await waitFor(() => {
       expect(eventApi.searchEvents).toHaveBeenCalledWith(
@@ -78,11 +79,64 @@ describe('EventsPage and EventDetailsPage', () => {
     });
 
     expect(
-      await screen.findByText(/no upcoming events found/i)
+      await screen.findByText(/no upcoming experiences found/i)
     ).toBeInTheDocument();
   });
 
-  it('disables Confirm Booking button when event is sold out or already started', async () => {
+  it('uses the bundled title-specific artwork when a known movie has no image URL', () => {
+    render(
+      <MemoryRouter>
+        <EventCard
+          event={{
+            _id: 'e-kalki',
+            eventCode: 'IND-2027-001',
+            name: 'Kalki 2898 AD',
+            category: 'movie',
+            venue: 'PVR Luxe IMAX',
+            startsAt: futureDate,
+            ticketPrice: 150,
+            totalSeats: 80,
+            availableSeats: 80,
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByAltText('Kalki 2898 AD poster')).toHaveAttribute(
+      'src',
+      '/posters/kalki-demo.jpg'
+    );
+  });
+
+  it('uses bundled movie artwork for the event-details banner when imageUrl is missing', async () => {
+    eventApi.fetchEventById.mockResolvedValueOnce({
+      _id: 'e-kalki',
+      eventCode: 'IND-2027-001',
+      name: 'Kalki 2898 AD',
+      category: 'movie',
+      venue: 'PVR Luxe IMAX',
+      startsAt: futureDate,
+      ticketPrice: 150,
+      totalSeats: 80,
+      availableSeats: 80,
+    });
+    eventApi.fetchEventShowtimes.mockResolvedValueOnce({ showtimes: [] });
+
+    render(
+      <MemoryRouter initialEntries={['/events/e-kalki']}>
+        <Routes>
+          <Route path="/events/:id" element={<EventDetailsPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByAltText('Kalki 2898 AD poster')).toHaveAttribute(
+      'src',
+      '/posters/kalki-demo.jpg'
+    );
+  });
+
+  it('disables seat-selection button when event is sold out or already started', async () => {
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e-sold',
       eventCode: 'SOLD-1',
@@ -143,7 +197,7 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(startedBtn).toBeDisabled();
   });
 
-  it('adjusts ticket quantity with +/- controls and navigates to seat selection with requested quantity on Confirm Booking', async () => {
+  it('adjusts ticket quantity and navigates to seat selection with the requested quantity', async () => {
     const user = userEvent.setup();
     eventApi.fetchEventById.mockResolvedValueOnce({
       _id: 'e1',
@@ -195,7 +249,9 @@ describe('EventsPage and EventDetailsPage', () => {
     expect(screen.getByTestId('estimated-total')).toHaveTextContent('450');
     expect(screen.getByText(/10 booked/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /confirm booking/i }));
+    await user.click(
+      screen.getByRole('button', { name: /continue to select seats/i })
+    );
     expect(
       await screen.findByText('Seat Selection Page')
     ).toBeInTheDocument();

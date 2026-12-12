@@ -62,6 +62,12 @@ const eventSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    status: {
+      type: String,
+      enum: ['draft', 'published'],
+      default: 'published',
+      index: true,
+    },
     startsAt: {
       type: Date,
       required: true,

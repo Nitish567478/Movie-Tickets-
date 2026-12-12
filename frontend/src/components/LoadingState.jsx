@@ -21,7 +21,7 @@ export default function LoadingState({
                 <div className="h-2 w-full rounded-full bg-slate-100" />
                 <div className="flex items-center justify-between pt-2">
                   <div className="h-6 w-20 rounded-md bg-slate-200" />
-                  <div className="h-9 w-28 rounded-xl bg-violet-100" />
+                  <div className="h-9 w-28 rounded-xl bg-[#F06449]/15" />
                 </div>
               </div>
             </div>

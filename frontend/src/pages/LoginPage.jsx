@@ -1,18 +1,25 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import ErrorMessage from '../components/ErrorMessage.jsx';
+import AuthLayout from '../components/auth/AuthLayout.jsx';
+import PasswordField from '../components/auth/PasswordField.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, isAuthenticated, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = location.state?.from?.pathname || '/';
+  const fromPath = location.state?.from?.pathname;
+  const returnTo = fromPath || (isAdmin ? '/admin' : '/');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  if (isAuthenticated) {
+    return <Navigate to={returnTo} replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -25,8 +32,10 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: email.trim(), password });
-      navigate(returnTo, { replace: true });
+      const loggedUser = await login({ email: email.trim(), password });
+      const destination =
+        fromPath || (loggedUser?.role === 'admin' ? '/admin' : '/');
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err.message || 'Invalid email or password.');
     } finally {
@@ -35,17 +44,24 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-      <h1 className="text-2xl font-bold text-slate-900">Sign in</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Access your account to book tickets and manage your bookings.
-      </p>
+    <AuthLayout>
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">
+          Welcome back
+        </p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+          Sign in to StagePass
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-slate-300">
+          Your next unforgettable experience is waiting.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
         <div>
           <label
             htmlFor="login-email"
-            className="block text-sm font-medium text-slate-700"
+            className="block text-sm font-medium text-slate-200"
           >
             Email address
           </label>
@@ -56,49 +72,38 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            className="mt-2 w-full rounded-xl border border-white/15 bg-slate-950/35 px-4 py-3 text-sm text-white outline-none transition duration-200 placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-500/20"
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="login-password"
-            className="block text-sm font-medium text-slate-700"
-          >
-            Password
-          </label>
-          <input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
-          />
-        </div>
+        <PasswordField
+          id="login-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+        />
 
         <ErrorMessage message={error} />
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-950/30 transition duration-200 hover:-translate-y-0.5 hover:bg-violet-500 hover:shadow-violet-950/50 focus:outline-2 focus:outline-offset-2 focus:outline-violet-300 motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
 
-      <p className="mt-5 text-center text-sm text-slate-600">
-        New here?{' '}
+      <p className="mt-7 border-t border-white/10 pt-6 text-center text-sm text-slate-300">
+        New to StagePass?{' '}
         <Link
           to="/register"
           state={{ from: location.state?.from }}
-          className="font-semibold text-indigo-600 hover:text-indigo-700"
+          className="font-semibold text-violet-300 transition-colors hover:text-white focus:outline-2 focus:outline-offset-2 focus:outline-violet-300"
         >
-          Create an account
+          Sign up
         </Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }

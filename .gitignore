@@ -6,16 +6,21 @@ node_modules/
 .env.*
 !.env.example
 
-# Build outputs
+# Build outputs & local caches
 dist/
 build/
 coverage/
+backend/uploads/
+.vite/
+.eslintcache
 
 # Logs & OS files
 *.log
 npm-debug.log*
 .DS_Store
 Thumbs.db
-
-# Test / temporary files
+spec.md
+# Test / temporary / backup files
 *.bundle
+*.tmp
+backups/

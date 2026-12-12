@@ -12,6 +12,7 @@ import {
   formatDateOnly,
   formatTimeOnly,
 } from '../utils/formatters.js';
+import { getEventPosterUrl } from '../utils/eventPosters.js';
 
 const DEFAULT_MAX_TICKETS =
   Number(import.meta.env.VITE_MAX_TICKETS_PER_BOOKING) || 10;
@@ -75,6 +76,7 @@ export default function EventDetailsPage() {
 
   if (!event) return null;
 
+  const posterUrl = getEventPosterUrl(event);
   const activeShowtime =
     showtimes.find((s) => s._id === selectedShowtimeId) || showtimes[0] || null;
 
@@ -93,7 +95,7 @@ export default function EventDetailsPage() {
 
   const estimatedTotal = !soldOut ? event.ticketPrice * tickets : 0;
 
-  let buttonLabel = 'Confirm Booking';
+  let buttonLabel = 'Continue to Select Seats';
   if (hasStarted) buttonLabel = 'Event Started';
   else if (soldOut) buttonLabel = 'Sold Out';
 
@@ -120,10 +122,10 @@ export default function EventDetailsPage() {
       </Link>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-        {event.imageUrl && (
+        {posterUrl && (
           <div className="aspect-video w-full bg-slate-900">
             <img
-              src={event.imageUrl}
+              src={posterUrl}
               alt={`${event.name} poster`}
               className="h-full w-full object-cover"
             />

@@ -132,6 +132,9 @@ describe('Admin Seat Management, Booking Monitoring & Analytics APIs', () => {
       ['get', '/api/admin/seats'],
       ['get', '/api/admin/bookings'],
       ['get', '/api/admin/analytics'],
+      ['get', '/api/admin/users'],
+      ['get', '/api/admin/settings'],
+      ['put', '/api/admin/settings'],
       ['put', '/api/admin/seats/507f1f77bcf86cd799439011/block'],
       ['put', '/api/admin/seats/507f1f77bcf86cd799439011/unblock'],
     ];
@@ -246,5 +249,142 @@ describe('Admin Seat Management, Booking Monitoring & Analytics APIs', () => {
     expect(analyticsRes.body.data.occupancyByShowtime).toHaveLength(1);
     expect(analyticsRes.body.data.dailyBookings.length).toBeGreaterThanOrEqual(1);
     expect(analyticsRes.body.data.statusDistribution).toBeTruthy();
+    expect(analyticsRes.body.data.stats).toMatchObject({
+      totalUsers: 2,
+      activeUsers: 2,
+      inactiveUsers: 0,
+    });
+    expect(analyticsRes.body.data.userGrowth.length).toBeGreaterThanOrEqual(1);
+    expect(analyticsRes.body.data.mostActiveUsers[0]).toMatchObject({
+      name: 'Priya Sharma',
+      bookingCount: 1,
+      tickets: 1,
+    });
+
+    const emptyRangeRes = await request(app)
+      .get(
+        '/api/admin/analytics?fromDate=2000-01-01T00:00:00.000Z&toDate=2000-12-31T23:59:59.999Z'
+      )
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(emptyRangeRes.status).toBe(200);
+    expect(emptyRangeRes.body.data.stats.totalBookings).toBe(0);
+    expect(emptyRangeRes.body.data.stats.newRegistrations).toBe(0);
+    expect(emptyRangeRes.body.data.userGrowth).toEqual([]);
+  });
+
+  it('manages safe user profiles and prevents deactivated or admin accounts from being disabled', async () => {
+    const listRes = await request(app)
+      .get('/api/admin/users?search=Priya&status=active')
+      .set('Authorization', `Bearer ${admin.token}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.users).toHaveLength(1);
+    expect(listRes.body.data.users[0]).toMatchObject({
+      _id: customer.user._id.toString(),
+      name: 'Priya Sharma',
+      email: customer.user.email,
+      role: 'user',
+      isActive: true,
+    });
+    expect(listRes.body.data.users[0]).not.toHaveProperty('passwordHash');
+
+    const detailsRes = await request(app)
+      .get(`/api/admin/users/${customer.user._id}`)
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(detailsRes.status).toBe(200);
+    expect(detailsRes.body.data.user.email).toBe(customer.user.email);
+    expect(detailsRes.body.data.bookings).toEqual([]);
+    expect(detailsRes.body.data.user).not.toHaveProperty('passwordHash');
+
+    const deactivateRes = await request(app)
+      .patch(`/api/admin/users/${customer.user._id}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ isActive: false });
+    expect(deactivateRes.status).toBe(200);
+    expect(deactivateRes.body.data.user.isActive).toBe(false);
+
+    const currentUserRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${customer.token}`);
+    expect(currentUserRes.status).toBe(403);
+
+    const loginRes = await request(app).post('/api/auth/login').send({
+      email: customer.user.email,
+      password: 'StrongPassword123',
+    });
+    expect(loginRes.status).toBe(403);
+
+    const protectAdminRes = await request(app)
+      .patch(`/api/admin/users/${admin.user._id}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ isActive: false });
+    expect(protectAdminRes.status).toBe(409);
+  });
+
+  it('retrieves and updates platform settings, admin profile/password, enforces registration toggle, and writes audit logs', async () => {
+    const initialRes = await request(app)
+      .get('/api/admin/settings')
+      .set('Authorization', `Bearer ${admin.token}`);
+    expect(initialRes.status).toBe(200);
+    expect(initialRes.body.data.settings).toMatchObject({
+      maxTicketsPerBooking: 10,
+      seatHoldDurationMinutes: 5,
+      defaultEventVisibility: 'published',
+      allowNewRegistrations: true,
+    });
+    expect(initialRes.body.data.adminProfile).toMatchObject({
+      name: admin.user.name,
+      email: admin.user.email,
+      role: 'admin',
+    });
+
+    const wrongPwdRes = await request(app)
+      .put('/api/admin/settings')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        adminName: 'Updated Admin',
+        currentPassword: 'WrongPassword',
+        newPassword: 'NewStrongPassword123',
+      });
+    expect(wrongPwdRes.status).toBe(401);
+
+    const updateRes = await request(app)
+      .put('/api/admin/settings')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        maxTicketsPerBooking: 6,
+        seatHoldDurationMinutes: 8,
+        defaultEventVisibility: 'draft',
+        allowNewRegistrations: false,
+        adminName: 'Platform Director',
+        currentPassword: 'StrongPassword123',
+        newPassword: 'NewStrongPassword123',
+      });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.data.settings).toMatchObject({
+      maxTicketsPerBooking: 6,
+      seatHoldDurationMinutes: 8,
+      defaultEventVisibility: 'draft',
+      allowNewRegistrations: false,
+    });
+    expect(updateRes.body.data.adminProfile.name).toBe('Platform Director');
+
+    // Registration disabled enforces 403
+    const regBlockedRes = await request(app).post('/api/auth/register').send({
+      name: 'Blocked User',
+      email: 'blocked@example.com',
+      password: 'StrongPassword123',
+    });
+    expect(regBlockedRes.status).toBe(403);
+
+    // Admin can log in with the new password
+    const newLoginRes = await request(app).post('/api/auth/login').send({
+      email: admin.user.email,
+      password: 'NewStrongPassword123',
+    });
+    expect(newLoginRes.status).toBe(200);
+
+    const settingsLog = await AuditLog.findOne({ action: 'SETTINGS_UPDATED' });
+    expect(settingsLog).toBeTruthy();
   });
 });

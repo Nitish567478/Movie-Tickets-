@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import LoadingState from '../components/LoadingState.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
+import AdminControlCenterLayout from '../components/admin/AdminControlCenterLayout.jsx';
 import AdminAnalyticsPanel from '../components/admin/AdminAnalyticsPanel.jsx';
 import AdminSeatManagementPanel from '../components/admin/AdminSeatManagementPanel.jsx';
 import AdminBookingManagementPanel from '../components/admin/AdminBookingManagementPanel.jsx';
+import AdminUserManagementPanel from '../components/admin/AdminUserManagementPanel.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import {
   addSeatsToEvent,
   blockAdminSeat,
@@ -13,8 +17,15 @@ import {
   fetchAdminBookings,
   fetchAdminDashboard,
   fetchAdminSeats,
+  fetchAdminSettings,
+  fetchAdminUser,
+  fetchAdminUsers,
   unblockAdminSeat,
+  updateAdminEventStatus,
+  updateAdminSettings,
+  updateAdminUserStatus,
   updateEvent,
+  uploadAdminEventPoster,
   updateShowtimeLayout,
   updateShowtimePricing,
 } from '../services/eventApi.js';
@@ -38,9 +49,12 @@ const EMPTY_FORM = {
   ticketPrice: '150',
   availableSeats: '80',
   imageUrl: '',
+  status: 'published',
 };
 
 export default function AdminDashboardPage() {
+  const navigate = useNavigate();
+  const { user, logout, updateUserProfile } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
 
   const [stats, setStats] = useState({
@@ -51,7 +65,6 @@ export default function AdminDashboardPage() {
     cancelledBookings: 0,
     totalTicketsSold: 0,
     availableTickets: 0,
-    totalRevenue: 0,
   });
   const [events, setEvents] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -61,6 +74,9 @@ export default function AdminDashboardPage() {
   const [analytics, setAnalytics] = useState(null);
   const [seatData, setSeatData] = useState(null);
   const [adminBookingsData, setAdminBookingsData] = useState(null);
+  const [adminUsersData, setAdminUsersData] = useState(null);
+  const [selectedAdminUser, setSelectedAdminUser] = useState(null);
+  const [userDetailsLoading, setUserDetailsLoading] = useState(false);
 
   const [searchFilter, setSearchFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -71,6 +87,7 @@ export default function AdminDashboardPage() {
   const [success, setSuccess] = useState('');
 
   const [form, setForm] = useState(EMPTY_FORM);
+  const [posterFile, setPosterFile] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -78,24 +95,51 @@ export default function AdminDashboardPage() {
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [busyEventId, setBusyEventId] = useState(null);
 
+  const [settingsForm, setSettingsForm] = useState({
+    maxTicketsPerBooking: 10,
+    seatHoldDurationMinutes: 5,
+    defaultEventVisibility: 'published',
+    allowNewRegistrations: true,
+    adminName: user?.name || '',
+    adminEmail: user?.email || '',
+    currentPassword: '',
+    newPassword: '',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const loadDashboard = useCallback(async (search = '', category = '') => {
     setLoading(true);
     setError('');
     try {
-      const [dashData, analyticsData] = await Promise.all([
-        fetchAdminDashboard({ search, category }),
-        fetchAdminAnalytics().catch(() => null),
-      ]);
+      const dashData = await fetchAdminDashboard({ search, category });
       if (dashData.stats) setStats(dashData.stats);
       setEvents(dashData.events || []);
       setBookings(dashData.bookings || []);
       setCategoryBreakdown(dashData.categoryBreakdown || []);
       setRecentActivity(dashData.recentActivity || []);
+      const analyticsData = await fetchAdminAnalytics().catch((err) => {
+        setError(
+          `Dashboard loaded, but analytics could not be retrieved: ${err.message || 'Please try again.'}`
+        );
+        return null;
+      });
       if (analyticsData) setAnalytics(analyticsData);
     } catch (err) {
       setError(err.message || 'Unable to load admin dashboard.');
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const loadAnalytics = useCallback(async (filters = {}) => {
+    setTabLoading(true);
+    setError('');
+    try {
+      setAnalytics(await fetchAdminAnalytics(filters));
+    } catch (err) {
+      setError(err.message || 'Unable to load platform analytics.');
+    } finally {
+      setTabLoading(false);
     }
   }, []);
 
@@ -129,6 +173,63 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadUserManagement = useCallback(async (filters = {}) => {
+    setTabLoading(true);
+    setError('');
+    try {
+      const data = await fetchAdminUsers(filters);
+      setAdminUsersData(data);
+    } catch (err) {
+      setError(err.message || 'Unable to load user accounts.');
+    } finally {
+      setTabLoading(false);
+    }
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    setTabLoading(true);
+    setError('');
+    try {
+      const data = await fetchAdminSettings();
+      if (data) {
+        setSettingsForm((prev) => ({
+          ...prev,
+          maxTicketsPerBooking: data.settings?.maxTicketsPerBooking ?? 10,
+          seatHoldDurationMinutes: data.settings?.seatHoldDurationMinutes ?? 5,
+          defaultEventVisibility: data.settings?.defaultEventVisibility || 'published',
+          allowNewRegistrations: data.settings?.allowNewRegistrations !== false,
+          adminName: data.adminProfile?.name || prev.adminName,
+          adminEmail: data.adminProfile?.email || prev.adminEmail,
+          currentPassword: '',
+          newPassword: '',
+        }));
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to load admin settings.');
+    } finally {
+      setTabLoading(false);
+    }
+  }, []);
+
+  const loadUserDetails = async (userId) => {
+    const userSummary = adminUsersData?.users?.find(
+      (adminUser) => adminUser._id === userId
+    );
+    setSelectedAdminUser(
+      userSummary ? { user: userSummary, bookings: [] } : null
+    );
+    setUserDetailsLoading(true);
+    setError('');
+    try {
+      setSelectedAdminUser(await fetchAdminUser(userId));
+    } catch (err) {
+      setSelectedAdminUser(null);
+      setError(err.message || 'Unable to load user profile.');
+    } finally {
+      setUserDetailsLoading(false);
+    }
+  };
+
   const handleTabSwitch = (tab) => {
     setActiveTab(tab);
     setError('');
@@ -137,9 +238,91 @@ export default function AdminDashboardPage() {
       loadSeatManagement();
     } else if (tab === 'bookings') {
       loadBookingManagement();
+    } else if (tab === 'users') {
+      loadUserManagement();
     } else if (tab === 'analytics') {
-      loadDashboard(searchFilter, categoryFilter);
+      loadAnalytics();
+    } else if (tab === 'settings') {
+      loadSettings();
     }
+  };
+
+  const handleSettingsChange = (e) => {
+    const { name, type, value, checked } = e.target;
+    setSettingsForm((prev) => ({
+      ...prev,
+      [name]: type === 'checkbox' ? checked : value,
+    }));
+  };
+
+  const handleSettingsSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (settingsForm.newPassword && !settingsForm.currentPassword) {
+      setError('Current password is required to set a new password.');
+      return;
+    }
+
+    const payload = {
+      maxTicketsPerBooking: Number(settingsForm.maxTicketsPerBooking),
+      seatHoldDurationMinutes: Number(settingsForm.seatHoldDurationMinutes),
+      defaultEventVisibility: settingsForm.defaultEventVisibility,
+      allowNewRegistrations: Boolean(settingsForm.allowNewRegistrations),
+      adminName: settingsForm.adminName.trim(),
+      adminEmail: settingsForm.adminEmail.trim(),
+    };
+    if (settingsForm.newPassword) {
+      payload.currentPassword = settingsForm.currentPassword;
+      payload.newPassword = settingsForm.newPassword;
+    }
+
+    setSavingSettings(true);
+    try {
+      const result = await updateAdminSettings(payload);
+      if (result?.adminProfile) {
+        updateUserProfile?.(result.adminProfile);
+      }
+      setSettingsForm((prev) => ({
+        ...prev,
+        maxTicketsPerBooking: result?.settings?.maxTicketsPerBooking ?? prev.maxTicketsPerBooking,
+        seatHoldDurationMinutes: result?.settings?.seatHoldDurationMinutes ?? prev.seatHoldDurationMinutes,
+        defaultEventVisibility: result?.settings?.defaultEventVisibility || prev.defaultEventVisibility,
+        allowNewRegistrations: result?.settings?.allowNewRegistrations ?? prev.allowNewRegistrations,
+        adminName: result?.adminProfile?.name || prev.adminName,
+        adminEmail: result?.adminProfile?.email || prev.adminEmail,
+        currentPassword: '',
+        newPassword: '',
+      }));
+      setSuccess('Admin settings updated successfully.');
+    } catch (err) {
+      setError(err.message || 'Unable to update admin settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleUserStatusUpdate = async (userId, isActive) => {
+    setError('');
+    setSuccess('');
+    try {
+      const result = await updateAdminUserStatus(userId, isActive);
+      setSuccess(
+        `${result.user.name} ${isActive ? 'activated' : 'deactivated'} successfully.`
+      );
+      await loadUserManagement();
+      if (selectedAdminUser?.user?._id === userId) {
+        await loadUserDetails(userId);
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to update account status.');
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
   };
 
   const handleFormChange = (e) => {
@@ -150,6 +333,7 @@ export default function AdminDashboardPage() {
   const resetForm = () => {
     setForm(EMPTY_FORM);
     setEditingId(null);
+    setPosterFile(null);
   };
 
   const handleEditSelect = (event) => {
@@ -168,6 +352,7 @@ export default function AdminDashboardPage() {
       ticketPrice: String(event.ticketPrice),
       availableSeats: String(event.availableSeats),
       imageUrl: event.imageUrl || '',
+      status: event.status || 'published',
     });
     setError('');
     setSuccess('');
@@ -203,23 +388,75 @@ export default function AdminDashboardPage() {
       ticketPrice: Number(form.ticketPrice),
       availableSeats: Number(form.availableSeats),
       imageUrl: form.imageUrl.trim(),
+      status: form.status,
     };
 
     setSubmitting(true);
     try {
+      let savedEvent;
       if (editingId) {
-        const updated = await updateEvent(editingId, payload);
-        setSuccess(`Event ${updated.eventCode} updated.`);
+        savedEvent = await updateEvent(editingId, payload);
       } else {
-        const created = await createEvent(payload);
-        setSuccess(`Event ${created.eventCode} created.`);
+        savedEvent = await createEvent(payload);
       }
+
+      if (posterFile) {
+        try {
+          await uploadAdminEventPoster(savedEvent._id, posterFile);
+        } catch (uploadError) {
+          setEditingId(savedEvent._id);
+          setError(
+            `Event saved, but its poster upload failed: ${uploadError.message || 'Please try again.'}`
+          );
+          await loadDashboard(searchFilter, categoryFilter);
+          return;
+        }
+      }
+
+      setSuccess(`Event ${savedEvent.eventCode} ${editingId ? 'updated' : 'created'}.`);
       resetForm();
       await loadDashboard(searchFilter, categoryFilter);
     } catch (err) {
       setError(err.message || 'Failed to save event.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePosterSelection = (event) => {
+    const file = event.target.files?.[0] || null;
+    setError('');
+    if (
+      file &&
+      !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
+    ) {
+      setPosterFile(null);
+      setError('Poster must be a PNG, JPEG, or WebP image.');
+      return;
+    }
+    if (file && file.size > 5 * 1024 * 1024) {
+      setPosterFile(null);
+      setError('Poster image must be 5 MB or smaller.');
+      return;
+    }
+    setPosterFile(file);
+  };
+
+  const handleToggleEventStatus = async (event) => {
+    const nextStatus = event.status === 'draft' ? 'published' : 'draft';
+    setError('');
+    setSuccess('');
+    setBusyEventId(event._id);
+    try {
+      await updateAdminEventStatus(event._id, nextStatus);
+      setSuccess(
+        `${event.eventCode} ${nextStatus === 'published' ? 'published' : 'unpublished'}.`
+      );
+      await loadDashboard(searchFilter, categoryFilter);
+    } catch (err) {
+      setError(err.message || 'Unable to update event visibility.');
+    } finally {
+      setBusyEventId(null);
     }
   };
 
@@ -319,42 +556,14 @@ export default function AdminDashboardPage() {
       : 0;
 
   return (
-    <section className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Admin Dashboard</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Monitor real-time ticket inventory, theatre seating, customer
-            bookings, and analytics.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Admin dashboard sections"
-          className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs"
-        >
-          {[
-            { key: 'overview', label: 'Overview & Events' },
-            { key: 'seats', label: 'Seat Management' },
-            { key: 'bookings', label: 'Booking Management' },
-            { key: 'analytics', label: 'Analytics & Charts' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => handleTabSwitch(tab.key)}
-              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${
-                activeTab === tab.key
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <AdminControlCenterLayout
+      activeSection={activeTab}
+      onNavigate={handleTabSwitch}
+      user={user}
+      notificationCount={recentActivity.length}
+      onLogout={handleLogout}
+    >
+      <section className="admin-workspace">
 
       <ErrorMessage message={error} />
 
@@ -367,8 +576,8 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Overview KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {activeTab === 'overview' && (
+      <div className="admin-stat-grid">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-semibold uppercase text-slate-500">
             Total Events
@@ -423,12 +632,7 @@ export default function AdminDashboardPage() {
           >
             {stats.totalTicketsSold}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Revenue:{' '}
-            <span data-testid="stat-total-revenue" className="font-semibold">
-              {formatCurrency(stats.totalRevenue)}
-            </span>
-          </p>
+          <p className="mt-1 text-xs text-slate-500">Confirmed ticket quantity</p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -444,6 +648,7 @@ export default function AdminDashboardPage() {
           <p className="mt-1 text-xs text-slate-500">Across upcoming events</p>
         </div>
       </div>
+      )}
 
       {activeTab === 'seats' && (
         <AdminSeatManagementPanel
@@ -466,7 +671,11 @@ export default function AdminDashboardPage() {
       )}
 
       {activeTab === 'analytics' && (
-        <AdminAnalyticsPanel analytics={analytics} />
+        <AdminAnalyticsPanel
+          analytics={analytics}
+          loading={tabLoading}
+          onFilter={loadAnalytics}
+        />
       )}
 
       {activeTab === 'overview' && (
@@ -535,10 +744,14 @@ export default function AdminDashboardPage() {
               )}
             </div>
           </div>
+        </>
+      )}
 
+      {activeTab === 'events' && (
+        <>
           <form
             onSubmit={handleFormSubmit}
-            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+            className="admin-panel rounded-2xl p-6 shadow-xs"
           >
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold text-slate-900">
@@ -631,6 +844,25 @@ export default function AdminDashboardPage() {
                   <option value="sports">Sports</option>
                   <option value="theatre">Theatre</option>
                   <option value="other">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-event-status"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Publishing status
+                </label>
+                <select
+                  id="admin-event-status"
+                  name="status"
+                  value={form.status}
+                  onChange={handleFormChange}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+                >
+                  <option value="published">Published</option>
+                  <option value="draft">Draft (hidden from customers)</option>
                 </select>
               </div>
 
@@ -743,9 +975,31 @@ export default function AdminDashboardPage() {
                   type="text"
                   value={form.imageUrl}
                   onChange={handleFormChange}
-                  placeholder="/posters/kalki-demo.jpg"
+                  placeholder="Paste an approved poster URL or local image path"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-poster-upload"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  Upload poster (PNG, JPEG, WebP; max 5 MB)
+                </label>
+                <input
+                  key={posterFile ? posterFile.name : 'empty-poster'}
+                  id="admin-poster-upload"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handlePosterSelection}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold"
+                />
+                {posterFile && (
+                  <p className="mt-1 text-xs text-slate-500">
+                    Selected: {posterFile.name}
+                  </p>
+                )}
               </div>
 
               <div className="sm:col-span-2 lg:col-span-3">
@@ -781,7 +1035,7 @@ export default function AdminDashboardPage() {
             </div>
           </form>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="admin-panel rounded-2xl p-6 shadow-xs">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-slate-900">
                 Manage Events
@@ -831,6 +1085,7 @@ export default function AdminDashboardPage() {
                       <th className="py-3 pr-4">Event</th>
                       <th className="py-3 pr-4">Starts At</th>
                       <th className="py-3 pr-4">Price</th>
+                      <th className="py-3 pr-4">Visibility</th>
                       <th className="py-3 pr-4">Available / Total</th>
                       <th className="py-3 pr-4">Add Seats</th>
                       <th className="py-3 text-right">Actions</th>
@@ -854,6 +1109,11 @@ export default function AdminDashboardPage() {
                         </td>
                         <td className="py-3 pr-4 font-medium text-slate-900">
                           {formatCurrency(ev.ticketPrice)}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span className="admin-role-badge">
+                            {ev.status || 'published'}
+                          </span>
                         </td>
                         <td className="py-3 pr-4 font-semibold text-slate-900">
                           {ev.availableSeats} / {ev.totalSeats ?? ev.availableSeats}
@@ -908,6 +1168,14 @@ export default function AdminDashboardPage() {
                             <div className="inline-flex items-center gap-2">
                               <button
                                 type="button"
+                                disabled={busyEventId === ev._id}
+                                onClick={() => handleToggleEventStatus(ev)}
+                                className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                              >
+                                {ev.status === 'draft' ? 'Publish' : 'Unpublish'}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleEditSelect(ev)}
                                 className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                               >
@@ -930,7 +1198,11 @@ export default function AdminDashboardPage() {
               </div>
             )}
           </div>
+        </>
+      )}
 
+      {activeTab === 'overview' && (
+        <>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
               <h2 className="mb-4 text-lg font-semibold text-slate-900">
@@ -946,7 +1218,6 @@ export default function AdminDashboardPage() {
                         <th className="py-2.5 pr-3">Customer</th>
                         <th className="py-2.5 pr-3">Event</th>
                         <th className="py-2.5 pr-3">Qty</th>
-                        <th className="py-2.5 pr-3">Total</th>
                         <th className="py-2.5 pr-3">Status</th>
                         <th className="py-2.5">Booked At</th>
                       </tr>
@@ -972,9 +1243,6 @@ export default function AdminDashboardPage() {
                           </td>
                           <td className="py-2.5 pr-3 font-medium text-slate-900">
                             {b.tickets}
-                          </td>
-                          <td className="py-2.5 pr-3 font-medium text-slate-900">
-                            {formatCurrency(b.totalPrice)}
                           </td>
                           <td className="py-2.5 pr-3">
                             <span
@@ -1023,6 +1291,243 @@ export default function AdminDashboardPage() {
           </div>
         </>
       )}
-    </section>
+      {activeTab === 'users' && (
+        <AdminUserManagementPanel
+          userData={adminUsersData}
+          selectedUserData={selectedAdminUser}
+          loading={tabLoading}
+          detailsLoading={userDetailsLoading}
+          currentUserId={user?.id || user?._id}
+          onFilter={loadUserManagement}
+          onSelectUser={loadUserDetails}
+          onCloseUser={() => setSelectedAdminUser(null)}
+          onUpdateStatus={handleUserStatusUpdate}
+        />
+      )}
+      {activeTab === 'settings' && (
+        <div className="space-y-4">
+          <section className="admin-panel admin-settings">
+            <div className="admin-panel__heading">
+              <div>
+                <p className="admin-eyebrow">Admin controls</p>
+                <h2>Platform &amp; account settings</h2>
+              </div>
+              <span className="admin-helper-text">Saved to MongoDB</span>
+            </div>
+
+            <form onSubmit={handleSettingsSubmit} className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="setting-max-tickets"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Max tickets per booking
+                  </label>
+                  <input
+                    id="setting-max-tickets"
+                    name="maxTicketsPerBooking"
+                    type="number"
+                    min="1"
+                    max="20"
+                    required
+                    value={settingsForm.maxTicketsPerBooking}
+                    onChange={handleSettingsChange}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="setting-hold-duration"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Seat hold duration (minutes)
+                  </label>
+                  <input
+                    id="setting-hold-duration"
+                    name="seatHoldDurationMinutes"
+                    type="number"
+                    min="1"
+                    max="30"
+                    required
+                    value={settingsForm.seatHoldDurationMinutes}
+                    onChange={handleSettingsChange}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="setting-default-visibility"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Default event visibility
+                  </label>
+                  <select
+                    id="setting-default-visibility"
+                    name="defaultEventVisibility"
+                    value={settingsForm.defaultEventVisibility}
+                    onChange={handleSettingsChange}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  >
+                    <option value="published">Published (publicly listed)</option>
+                    <option value="draft">Draft (admin preview only)</option>
+                  </select>
+                </div>
+
+                <div className="flex items-end pb-1">
+                  <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      name="allowNewRegistrations"
+                      checked={Boolean(settingsForm.allowNewRegistrations)}
+                      onChange={handleSettingsChange}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    <span>Allow new customer registrations</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200 pt-4">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Administrator account
+                </h3>
+                <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="setting-admin-name"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Admin display name
+                    </label>
+                    <input
+                      id="setting-admin-name"
+                      name="adminName"
+                      type="text"
+                      required
+                      value={settingsForm.adminName}
+                      onChange={handleSettingsChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setting-admin-email"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Admin email address
+                    </label>
+                    <input
+                      id="setting-admin-email"
+                      name="adminEmail"
+                      type="email"
+                      required
+                      value={settingsForm.adminEmail}
+                      onChange={handleSettingsChange}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setting-current-password"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Current password (to change password)
+                    </label>
+                    <input
+                      id="setting-current-password"
+                      name="currentPassword"
+                      type="password"
+                      value={settingsForm.currentPassword}
+                      onChange={handleSettingsChange}
+                      placeholder="Leave blank to keep existing"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="setting-new-password"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      New password
+                    </label>
+                    <input
+                      id="setting-new-password"
+                      name="newPassword"
+                      type="password"
+                      minLength={8}
+                      value={settingsForm.newPassword}
+                      onChange={handleSettingsChange}
+                      placeholder="Minimum 8 characters"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="admin-button admin-button--primary"
+                >
+                  {savingSettings ? 'Saving settings...' : 'Save Settings'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="admin-panel admin-settings">
+            <div className="admin-panel__heading">
+              <div>
+                <p className="admin-eyebrow">System configuration</p>
+                <h2>Workspace policies</h2>
+              </div>
+              <span className="admin-helper-text">Read-only reference</span>
+            </div>
+            <div className="admin-settings-grid">
+              <article>
+                <span>Event visibility</span>
+                <strong>Published and draft</strong>
+                <p>
+                  Only published events appear in customer listings and booking
+                  flows. Drafts remain available to administrators.
+                </p>
+              </article>
+              <article>
+                <span>Poster uploads</span>
+                <strong>PNG, JPEG, or WebP · 5 MB max</strong>
+                <p>
+                  Files are stored in the backend upload directory configured by
+                  <code> UPLOAD_DIR</code>.
+                </p>
+              </article>
+              <article>
+                <span>Account access</span>
+                <strong>Role-based, server enforced</strong>
+                <p>
+                  Deactivated customer accounts cannot sign in or use protected
+                  endpoints. Administrator accounts cannot be deactivated here.
+                </p>
+              </article>
+              <article>
+                <span>Booking and payment</span>
+                <strong>Ticket reservations only</strong>
+                <p>
+                  Inventory and booking totals are managed by the backend. No
+                  payment gateway or payment processing is enabled.
+                </p>
+              </article>
+            </div>
+          </section>
+        </div>
+      )}
+      </section>
+    </AdminControlCenterLayout>
   );
 }

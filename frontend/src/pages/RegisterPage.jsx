@@ -1,21 +1,28 @@
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import ErrorMessage from '../components/ErrorMessage.jsx';
+import AuthLayout from '../components/auth/AuthLayout.jsx';
+import PasswordField from '../components/auth/PasswordField.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, isAuthenticated, isAdmin } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const returnTo = location.state?.from?.pathname || '/';
+  const fromPath = location.state?.from?.pathname;
+  const returnTo = fromPath || (isAdmin ? '/admin' : '/');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  if (isAuthenticated) {
+    return <Navigate to={returnTo} replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,12 +43,14 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({
+      const registeredUser = await register({
         name: name.trim(),
         email: email.trim(),
         password,
       });
-      navigate(returnTo, { replace: true });
+      const destination =
+        fromPath || (registeredUser?.role === 'admin' ? '/admin' : '/');
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err.message || 'Registration failed.');
     } finally {
@@ -50,17 +59,24 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-      <h1 className="text-2xl font-bold text-slate-900">Create an account</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Register to reserve tickets for upcoming events.
-      </p>
+    <AuthLayout>
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-violet-300">
+          Start your story
+        </p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+          Create your account
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-slate-300">
+          Join StagePass and get closer to the experiences you love.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
         <div>
           <label
             htmlFor="register-name"
-            className="block text-sm font-medium text-slate-700"
+            className="block text-sm font-medium text-slate-200"
           >
             Full name
           </label>
@@ -71,14 +87,14 @@ export default function RegisterPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            className="mt-2 w-full rounded-xl border border-white/15 bg-slate-950/35 px-4 py-3 text-sm text-white outline-none transition duration-200 placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-500/20"
           />
         </div>
 
         <div>
           <label
             htmlFor="register-email"
-            className="block text-sm font-medium text-slate-700"
+            className="block text-sm font-medium text-slate-200"
           >
             Email address
           </label>
@@ -89,51 +105,40 @@ export default function RegisterPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
+            className="mt-2 w-full rounded-xl border border-white/15 bg-slate-950/35 px-4 py-3 text-sm text-white outline-none transition duration-200 placeholder:text-slate-400 focus:border-violet-400 focus:ring-4 focus:ring-violet-500/20"
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="register-password"
-            className="block text-sm font-medium text-slate-700"
-          >
-            Password
-          </label>
-          <input
-            id="register-password"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={8}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500"
-          />
-          <p className="mt-1 text-xs text-slate-500">Minimum 8 characters.</p>
-        </div>
+        <PasswordField
+          id="register-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+          minLength={8}
+          helpText="Minimum 8 characters."
+        />
 
         <ErrorMessage message={error} />
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-950/30 transition duration-200 hover:-translate-y-0.5 hover:bg-violet-500 hover:shadow-violet-950/50 focus:outline-2 focus:outline-offset-2 focus:outline-violet-300 motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? 'Creating account...' : 'Create account'}
         </button>
       </form>
 
-      <p className="mt-5 text-center text-sm text-slate-600">
-        Already have an account?{' '}
+      <p className="mt-6 border-t border-white/10 pt-5 text-center text-sm text-slate-300">
+        Already have a StagePass account?{' '}
         <Link
           to="/login"
           state={{ from: location.state?.from }}
-          className="font-semibold text-indigo-600 hover:text-indigo-700"
+          className="font-semibold text-violet-300 transition-colors hover:text-white focus:outline-2 focus:outline-offset-2 focus:outline-violet-300"
         >
-          Sign in
+          Log in
         </Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }

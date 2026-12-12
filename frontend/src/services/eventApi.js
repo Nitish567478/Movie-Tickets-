@@ -89,8 +89,39 @@ export async function fetchAdminBookings(filters = {}) {
   return apiRequest(`/admin/bookings${buildQuery(filters)}`);
 }
 
-export async function fetchAdminAnalytics() {
-  return apiRequest('/admin/analytics');
+export async function fetchAdminUsers(filters = {}) {
+  return apiRequest(`/admin/users${buildQuery(filters)}`);
+}
+
+export async function fetchAdminUser(userId) {
+  return apiRequest(`/admin/users/${userId}`);
+}
+
+export async function updateAdminUserStatus(userId, isActive) {
+  return apiRequest(`/admin/users/${userId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isActive }),
+  });
+}
+
+export async function updateAdminEventStatus(eventId, status) {
+  return apiRequest(`/admin/events/${eventId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function uploadAdminEventPoster(eventId, file) {
+  const formData = new FormData();
+  formData.append('poster', file);
+  return apiRequest(`/admin/events/${eventId}/poster`, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+export async function fetchAdminAnalytics(filters = {}) {
+  return apiRequest(`/admin/analytics${buildQuery(filters)}`);
 }
 
 export async function blockAdminSeat(seatId) {
@@ -112,5 +143,16 @@ export async function updateShowtimePricing(showtimeId, categoryPrices) {
   return apiRequest(`/admin/showtimes/${showtimeId}/pricing`, {
     method: 'PATCH',
     body: JSON.stringify({ categoryPrices }),
+  });
+}
+
+export async function fetchAdminSettings() {
+  return apiRequest('/admin/settings');
+}
+
+export async function updateAdminSettings(settingsPayload) {
+  return apiRequest('/admin/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settingsPayload),
   });
 }

@@ -240,7 +240,7 @@ export const seatService = {
   async getShowtimesForEvent(eventId) {
     return runInTransaction(async (session) => {
       const event = await eventRepository.findById(eventId, session);
-      if (!event) {
+      if (!event || event.status === 'draft') {
         throw new ApiError(404, 'Event not found');
       }
 
@@ -277,6 +277,11 @@ export const seatService = {
         throw new ApiError(404, 'Showtime not found');
       }
 
+      const event = await eventRepository.findById(showtime.event, session);
+      if (!event || event.status === 'draft') {
+        throw new ApiError(404, 'Showtime not found');
+      }
+
       await seatRepository.releaseExpiredHolds(
         showtimeId,
         new Date(),
@@ -291,8 +296,6 @@ export const seatService = {
         showtimeId,
         session
       );
-      const event = await eventRepository.findById(showtime.event, session);
-
       return {
         event,
         showtime: freshShowtime,
@@ -312,6 +315,10 @@ export const seatService = {
         session
       );
       if (!showtime) {
+        throw new ApiError(404, 'Showtime not found');
+      }
+      const event = await eventRepository.findById(showtime.event, session);
+      if (!event || event.status === 'draft') {
         throw new ApiError(404, 'Showtime not found');
       }
       if (new Date(showtime.startsAt) <= now) {

@@ -12,14 +12,18 @@ A responsive, full-stack **Event Ticket Booking System** built incrementally usi
 - **Interactive Theatre Seat Selection (`/showtimes/:showtimeId/seats`):** Clicking **Confirm Booking** navigates to the interactive cinema seating map instead of booking immediately. Users select exact individual seats matching their requested quantity (`X / Y seats selected`) across configurable rows and `left` / `middle` / `right` sections with aisle spacing and dynamic category pricing (`front`, `middle`, `back`, `corner`, `premium`).
 - **Temporary Seat Holds & Server-Authoritative Booking Confirmation:** Selecting seats acquires a 5-minute temporary MongoDB hold (`held`), blocks competing users (`409 Conflict`), displays live subtotal + convenience charges, and confirms atomically via **Confirm & Book Tickets** with stored per-seat price snapshots.
 - **Preserved Quantity Booking Compatibility:** Legacy `POST /api/events/:id/book` ticket-quantity booking remains fully supported alongside `POST /api/bookings/confirm`.
-- **Authentication, My Bookings & Cancellation:** Secure registration (`role: 'user'` enforced server-side), JWT authentication, booking history with seat badges and totals, and owner-only cancellation before the event starts (atomically restoring seat statuses and inventory).
+- **Authentication, Route Guards & Cancellation:** Secure registration (`role: 'user'` enforced server-side) and login with `bcryptjs` password hashing and JWT verification; authenticated users and admins are automatically redirected away from `/login` and `/register` until they log out. Customers can view personal booking history (`My Bookings`, hidden from admin navigation) and cancel eligible bookings before the event starts in a MongoDB transaction.
 
 ### Admin Dashboard Workflows (`/admin`)
-- **Live Overview KPIs (Computed from MongoDB):** Total Events, Total Movies, Total Showtimes, Total Theatre Seats, Available / Booked / Held / Blocked Seats, Total Bookings, Confirmed & Cancelled Bookings, Total Tickets Sold, Seat Occupancy %, and Confirmed Revenue.
-- **Event Management:** Create, edit, search/filter, and delete eligible events (`409 Conflict` if confirmed bookings exist), and add seats (`POST /api/events/:id/add-seats`).
-- **Seat Management (`Seat Management` tab):** Inspect showtime seating maps, block/unblock eligible `available` seats without modifying confirmed bookings, configure theatre rows/seats/sections/category prices for future bookings, and record audit logs.
-- **Booking Management (`Booking Management` tab):** Search by booking ID or customer, filter by event, showtime, status, and date, inspect selected seats/price snapshots, and monitor active temporary seat holds.
-- **Analytics & Charts (`Analytics & Charts` tab):** Database-driven daily, weekly, monthly, movie-wise, and showtime-wise bookings, occupancy by showtime, and booking status distribution charts.
+- **Independent Admin Control Center:** A responsive navy, ivory, slate, and coral workspace with a collapsible desktop/mobile sidebar toggle and clean navigation for overview, events, seats, bookings, users, analytics, and settings. Customer navigation (`My Bookings`) is hidden for admin users and not shown in the admin workspace.
+- **Overview:** MongoDB-backed event, booking, ticket, and availability summaries with recent booking/activity lists. Revenue and payment analytics are intentionally not displayed.
+- **Event Management:** Create, edit, search/filter, delete eligible events (`409 Conflict` if confirmed bookings exist), add seats, publish/unpublish events, and upload PNG/JPEG/WebP posters (5 MB maximum). New events are published by default. Draft events are hidden from public listings and booking APIs.
+- **Seat Management:** Inspect showtime seating maps, block/unblock eligible available seats without modifying confirmed bookings, configure theatre rows/seats/sections/category prices for future bookings, and record audit logs.
+- **Booking Management:** Search/filter bookings by booking ID or customer, event, showtime, status, and date; inspect seat and ticket details; monitor active temporary holds. Booking totals and payment data are not presented in admin analytics.
+- **User Management:** Search/filter customer and admin accounts, inspect safe account profiles and booking history, and deactivate/reactivate customer accounts. Password hashes are never returned; administrators cannot deactivate admin accounts.
+- **Analytics:** Date-filtered database metrics for event/user/booking counts, registration trends, most active users, ticket volume, booking status, and showtime occupancy. No revenue or payment analytics are shown.
+
+Uploaded poster files are stored under the backend `UPLOAD_DIR` (default `backend/uploads/`) and served from `PUBLIC_API_URL/uploads/`. The directory is gitignored; production deployments should mount persistent storage or replace local disk storage with an appropriate object-storage service.
 
 ### Engineering & Concurrency Guarantees
 - Backend is the sole source of truth for authentication, authorization, inventory, booking totals, and statuses.
@@ -124,6 +128,8 @@ MONGODB_URI=mongodb://127.0.0.1:27017/event_ticket_booking?replicaSet=rs0
 JWT_SECRET=replace_with_a_long_random_secret
 JWT_EXPIRES_IN=1d
 CLIENT_URL=http://localhost:5173
+PUBLIC_API_URL=http://localhost:5000
+UPLOAD_DIR=uploads
 ADMIN_NAME=Assessment Admin
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=replace_with_a_secure_local_password
@@ -163,6 +169,17 @@ npm run dev
 ```
 Backend runs at `http://localhost:5000` (health check: `GET http://localhost:5000/api/health`).
 
+If startup reports `EADDRINUSE` on port 5000, an existing process is already
+listening there. Check its owner before stopping anything:
+```powershell
+Get-NetTCPConnection -LocalPort 5000 -State Listen |
+  Select-Object LocalAddress, LocalPort, OwningProcess
+Get-Process -Id <PID>
+```
+Either reuse the running backend, or set a free `PORT` in `backend/.env` and
+update `VITE_API_BASE_URL` in `frontend/.env` to
+`http://localhost:<PORT>/api`, then restart both development servers.
+
 ### 2. Frontend Installation & Startup
 In a separate terminal:
 ```powershell
@@ -201,13 +218,20 @@ All routes are prefixed with `/api`.
 | `GET` | `/bookings/me` | Authenticated | List own bookings (newest first, paginated) |
 | `POST` | `/bookings/:id/cancel` | Booking Owner | Cancel before event starts & restore seat statuses + inventory transactionally |
 | `GET` | `/admin/dashboard` | Admin | Live DB stats, filtered events, populated bookings, category breakdown, recent activity |
+| `PATCH` | `/admin/events/:eventId/status` | Admin | Publish or unpublish an event (`published` or `draft`) |
+| `POST` | `/admin/events/:eventId/poster` | Admin | Upload a PNG/JPEG/WebP poster (maximum 5 MB; multipart field `poster`) |
 | `GET` | `/admin/seats` | Admin | Inspect showtimes, layout config, seat inventory, and audit logs |
 | `PUT` | `/admin/showtimes/:showtimeId/layout` | Admin | Configure rows, seats/row, sections, categories, and category prices |
 | `PUT` | `/admin/showtimes/:showtimeId/pricing` | Admin | Update category prices for future unbooked seats |
 | `PUT` | `/admin/seats/:seatId/block` | Admin | Block an eligible available seat with audit logging |
 | `PUT` | `/admin/seats/:seatId/unblock` | Admin | Unblock a blocked seat with audit logging |
 | `GET` | `/admin/bookings` | Admin | Filter/search bookings & inspect active temporary holds |
-| `GET` | `/admin/analytics` | Admin | DB-calculated occupancy, status distribution, daily/weekly/monthly/movie-wise/showtime-wise analytics |
+| `GET` | `/admin/users` | Admin | Search/filter safe user records and account counts |
+| `GET` | `/admin/users/:userId` | Admin | Inspect a safe profile and booking history |
+| `PATCH` | `/admin/users/:userId/status` | Admin | Activate/deactivate a customer account |
+| `GET` | `/admin/analytics` | Admin | Date-filtered user growth, activity, booking-volume, and occupancy analytics; no revenue/payment metrics |
+| `GET` | `/admin/settings` | Admin | Retrieve persistent platform booking settings and admin profile |
+| `PUT` | `/admin/settings` | Admin | Update platform settings (`maxTicketsPerBooking`, `seatHoldDurationMinutes`, `defaultEventVisibility`, `allowNewRegistrations`) and admin profile/password |
 
 ---
 
@@ -222,8 +246,8 @@ npm test
 ```
 
 Verified result:
-- **Test Files:** `17 passed (17)`
-- **Tests:** `81 passed (81)` (covering auth registration/login/JWT/admin role, event CRUD/search/totalSeats/deletion guard, transactional ticket quantity booking, interactive showtime seat layouts, 5-minute seat holds/expiry/release, server-side category pricing & snapshots, last-2-seats concurrency protection, rollback hold cleanup, owner-only cancellation + seat restoration, admin seat blocking/pricing/bookings monitoring, and DB-driven analytics).
+- **Test Files:** `18 passed (18)`
+- **Tests:** `85 passed (85)` (covering auth registration/login/JWT/admin role, event CRUD/search/publishing/poster uploads/deletion guard, transactional ticket quantity booking, interactive showtime seat layouts, 5-minute seat holds/expiry/release, server-side category pricing & snapshots, last-2-seats concurrency protection, rollback hold cleanup, owner-only cancellation + seat restoration, and admin user/seat/booking/analytics/settings workflows).
 
 ### Frontend Tests & Build
 ```powershell
@@ -233,9 +257,12 @@ npm run build
 ```
 
 Verified result:
-- **Test Files:** `6 passed (6)`
-- **Tests:** `18 passed (18)` (covering registration/login validation, StagePass homepage hero banner, category shortcuts, simplified 3-field search + collapsible Advanced Filters, 6-option sorting, seat availability indicators/sold-out disabled states, poster rendering, `QuantitySelector` `[-]`/`[+]` bounds & dynamic total navigation to seat selection, `SeatSelectionPage` legend/category prices/exact seat count enforcement/hold-release/confirmation, `MyBookingsPage` cancellation, and `AdminDashboardPage` overview KPIs, Seat Management, Booking Management, and Analytics panels).
-- **Production Build:** `vite build` succeeded cleanly (`74 modules transformed`).
+- **Test Files:** `7 passed (7)`
+- **Tests:** `32 passed (32)` (covering registration/login validation, password visibility toggle, authenticated `/login` & `/register` redirect guard until logout, Experience Atlas carousel controls and keyboard navigation, event search/category/date/price filters, sorting, seat availability, booking and cancellation, seat selection, and admin workflows including collapsible sidebar toggle, hidden `My Bookings` for admin, interactive Settings updates, publishing, poster upload, user status, and date-filtered analytics).
+- **Production Build:** `vite build` succeeded (`80 modules transformed`).
+- **Live UI verification:** Localhost event search and category filtering returned
+  API-backed results; carousel images loaded; desktop, tablet, and mobile
+  layouts had no horizontal overflow.
 
 ---
 
@@ -256,24 +283,33 @@ Run the backend (`http://localhost:5000`) and frontend (`http://localhost:5173`)
 
 - Newly initialized repository for this assessment (first commit `ff857fa` dated `2026-12-11`).
 - Incremental test-first commit history on `master` with required `Co-authored-by: Antigravity <AI@users.noreply.github.com>` trailers on AI-assisted commits.
-- Complete AI conversation export instructions live in [prompts/README.md](file:///C:/Users/HP/OneDrive/Desktop/Movie%20Ticket/prompts/README.md).
+- AI conversation export instructions live in [prompts/README.md](./prompts/README.md).
 
 ---
 
 ## My AI Usage
 
 ### AI Tools Used
-- **Antigravity AI coding assistant** (plus generated demonstration movie poster assets stored locally in `frontend/public/posters/`).
+- **Antigravity AI coding assistant** for the earlier full-stack implementation.
+- **Copilot SDK in VS Code** for later authentication and Experience Atlas UI
+  refinements and verification.
+- Generated demonstration movie-poster assets stored locally in
+  `frontend/public/posters/`.
 
 ### How AI Tools Were Used
 - **Planning & Architecture:** Designed the Express/Mongoose layered backend (`models` → `repositories` → `services` → `controllers` → `routes`), transaction boundaries, `Showtime` / `Seat` / `AuditLog` schemas, and modular React UI components (`QuantitySelector`, `SeatLayout`, `SeatSelectionSummary`, `BookingConfirmation`, and Admin `Seat`/`Booking`/`Analytics` panels).
 - **TDD Implementation:** Drafted failing unit and integration tests first across authentication, events, quantity booking, interactive seat holds/concurrency/confirmation/cancellation, admin monitoring/analytics, and React Testing Library UI workflows before implementing production code and refactoring.
 - **Iterative Scope Alignment:** Preserved 100% of original Incubyte ticket-quantity compatibility (`[-] 1 [+]` selector and `POST /api/events/:id/book`) while wiring clicking `Confirm Booking` into `/showtimes/:showtimeId/seats` and extending the Admin Dashboard with seat management, booking search/filters, active holds, and chart analytics.
+- **StagePass Visual Refinement:** Implemented the Experience Atlas homepage
+  direction with an accessible autoplay carousel, responsive event discovery,
+  category shortcuts, and updated event cards while preserving the existing
+  API, filtering, booking, and authentication behavior.
+- **Admin Control Center:** Added a dedicated responsive admin shell, isolated event/seat/booking/user workspaces, database-backed account and activity controls, event publishing, and validated local poster uploads. Revenue/payment analytics were excluded as requested; focused API/UI tests and a production build verify the changes.
 
 ### How Generated Code Was Reviewed & Verified
 - Reviewed all Mongoose schemas, compound unique indexes (`{ showtime: 1, seatNumber: 1 }`), Zod schemas, conditional atomic updates, transaction handlers, and React components for security and correctness.
 - Kept real credentials strictly in gitignored `backend/.env` and clean placeholders in `backend/.env.example`.
-- Executed `cd backend; npm test` (**17 files / 81 tests passed**), `cd frontend; npm test` (**6 files / 18 tests passed**), `cd frontend; npm run build` (`vite build`, **74 modules transformed**), idempotent `npm run seed:movies`, and live localhost E2E verification (`http://localhost:5000` + `http://localhost:5173` against MongoDB Atlas) covering concurrent seat holds (`409 Conflict`), server price calculation, booking confirmation, seat restoration on cancel, legacy `POST /api/events/:id/book`, and admin seat block/unblock/bookings/analytics.
+- Executed the latest backend and frontend suites (**18 files / 85 backend tests; 7 files / 32 frontend tests**) and the frontend production build (`80 modules transformed`). Previous local E2E verification covered booking/cancellation and seat availability; the admin changes were additionally exercised through API integration and React tests.
 
 ### Impact on Development Workflow
 - Accelerated boilerplate, test case brainstorming, and documentation while keeping strict TDD discipline and manual verification at every stage.

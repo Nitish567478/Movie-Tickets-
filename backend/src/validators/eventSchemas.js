@@ -95,6 +95,7 @@ const baseEventFields = {
     .optional()
     .default(''),
   category: categorySchema,
+  status: z.enum(['draft', 'published']).optional().default('published'),
   startsAt: isoTimestampSchema,
   durationMinutes: z
     .number()

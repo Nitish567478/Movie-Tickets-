@@ -9,6 +9,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
 import ApiError from './utils/ApiError.js';
+import { UPLOAD_DIRECTORY } from './middleware/uploadEventPoster.js';
 
 const app = express();
 
@@ -32,6 +33,18 @@ app.use(
   })
 );
 app.use(express.json());
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(UPLOAD_DIRECTORY, {
+    dotfiles: 'deny',
+    index: false,
+    maxAge: '1d',
+  })
+);
 
 app.get('/api/health', (_req, res) => {
   res.status(200).json({

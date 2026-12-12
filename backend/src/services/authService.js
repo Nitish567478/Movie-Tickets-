@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import ApiError from '../utils/ApiError.js';
 import userRepository from '../repositories/userRepository.js';
+import Setting from '../models/Setting.js';
 
 const SALT_ROUNDS = 10;
 
@@ -37,6 +39,18 @@ function signAuthToken(user) {
 
 export const authService = {
   async register({ name, email, password }, repo = userRepository) {
+    if (mongoose.connection.readyState === 1) {
+      const platformSetting = await Setting.findOne({ key: 'platform' })
+        .lean()
+        .exec();
+      if (platformSetting && platformSetting.allowNewRegistrations === false) {
+        throw new ApiError(
+          403,
+          'New registrations are currently disabled by administrator'
+        );
+      }
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
     const existing = await repo.findByEmail(normalizedEmail);
     if (existing) {
@@ -73,6 +87,10 @@ export const authService = {
     const passwordMatches = await bcrypt.compare(password, user.passwordHash);
     if (!passwordMatches) {
       throw new ApiError(401, 'Invalid email or password');
+    }
+
+    if (user.isActive === false) {
+      throw new ApiError(403, 'This account has been deactivated');
     }
 
     const token = signAuthToken(user);
