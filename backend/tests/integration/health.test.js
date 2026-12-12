@@ -14,18 +14,34 @@ describe('Test runner and Express app foundation', () => {
     });
   });
 
-  it('allows CORS from the deployed Vercel frontend and blocks untrusted origins', async () => {
-    const allowedRes = await request(app)
-      .get('/api/health')
-      .set('Origin', 'https://movie-tickets-topaz.vercel.app');
-    expect(allowedRes.status).toBe(200);
-    expect(allowedRes.headers['access-control-allow-origin']).toBe(
-      'https://movie-tickets-topaz.vercel.app'
-    );
+  it('allows CORS preflight and requests from deployed Vercel origins and blocks untrusted origins', async () => {
+    for (const origin of [
+      'https://movie-tickets-frontend-ruddy.vercel.app',
+      'https://movie-tickets-topaz.vercel.app',
+    ]) {
+      const preflight = await request(app)
+        .options('/api/events')
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'Content-Type,Authorization');
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers['access-control-allow-origin']).toBe(origin);
 
-    const blockedRes = await request(app)
-      .get('/api/health')
-      .set('Origin', 'https://untrusted.example.com');
-    expect(blockedRes.status).toBe(403);
+      const allowedRes = await request(app)
+        .get('/api/health')
+        .set('Origin', origin);
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers['access-control-allow-origin']).toBe(origin);
+    }
+
+    for (const badOrigin of [
+      'https://untrusted.example.com',
+      'https://other-project.vercel.app',
+    ]) {
+      const blockedRes = await request(app)
+        .get('/api/health')
+        .set('Origin', badOrigin);
+      expect(blockedRes.status).toBe(403);
+    }
   });
 });

@@ -14,7 +14,7 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: CLIENT_URL
-        value: https://movie-tickets-topaz.vercel.app,http://localhost:5173
+        value: https://movie-tickets-frontend-ruddy.vercel.app,https://movie-tickets-topaz.vercel.app,http://localhost:5173
       - key: PUBLIC_API_URL
         value: https://movie-tickets-1.onrender.com
       - key: UPLOAD_DIR

@@ -17,22 +17,39 @@ const configuredOrigins = (
   process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174'
 )
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-const allowedOrigins = Array.from(
-  new Set([...configuredOrigins, 'https://movie-tickets-topaz.vercel.app'])
-);
+const allowedOrigins = new Set([
+  ...configuredOrigins,
+  'https://movie-tickets-frontend-ruddy.vercel.app',
+  'https://movie-tickets-topaz.vercel.app',
+]);
+
+const PROJECT_VERCEL_ORIGIN_PATTERN =
+  /^https:\/\/movie-tickets-[a-z0-9-]+\.vercel\.app$/i;
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  return (
+    allowedOrigins.has(normalized) ||
+    PROJECT_VERCEL_ORIGIN_PATTERN.test(normalized)
+  );
+}
 
 app.use(helmet());
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
       return callback(new ApiError(403, 'Origin not allowed by CORS'));
     },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    optionsSuccessStatus: 204,
     credentials: false,
   })
 );

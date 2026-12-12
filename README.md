@@ -200,7 +200,7 @@ Open `http://localhost:5173` in your browser.
   5. **Environment Variables:** Set `MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, and `PUBLIC_API_URL=https://movie-tickets-1.onrender.com` (with `RENDER_EXTERNAL_URL` supported automatically as fallback). The server binds explicitly to `0.0.0.0:${PORT}` and frontend production builds (`vite build`) default `VITE_API_BASE_URL` to `https://movie-tickets-1.onrender.com/api`.
 
 ### 4. Vercel Cloud Deployment (Frontend)
-- **Live Frontend URL:** `https://movie-tickets-topaz.vercel.app`
+- **Live Frontend URL:** `https://movie-tickets-frontend-ruddy.vercel.app`
 - Root [vercel.json](./vercel.json) configures Vercel to install & build inside `frontend/`, publish `frontend/dist`, and rewrite all client-side React Router routes to `/index.html` (`frontend/vercel.json` is also included if Root Directory is set to `frontend`).
 - Production builds default API requests to `https://movie-tickets-1.onrender.com/api` (or override via `VITE_API_BASE_URL` in Vercel Environment Variables).
 
