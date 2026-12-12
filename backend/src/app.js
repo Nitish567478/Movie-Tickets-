@@ -13,12 +13,16 @@ import { UPLOAD_DIRECTORY } from './middleware/uploadEventPoster.js';
 
 const app = express();
 
-const allowedOrigins = (
+const configuredOrigins = (
   process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174'
 )
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+const allowedOrigins = Array.from(
+  new Set([...configuredOrigins, 'https://movie-tickets-topaz.vercel.app'])
+);
 
 app.use(helmet());
 app.use(

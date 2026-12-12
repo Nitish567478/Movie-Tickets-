@@ -13,4 +13,19 @@ describe('Test runner and Express app foundation', () => {
       data: { status: 'ok' },
     });
   });
+
+  it('allows CORS from the deployed Vercel frontend and blocks untrusted origins', async () => {
+    const allowedRes = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://movie-tickets-topaz.vercel.app');
+    expect(allowedRes.status).toBe(200);
+    expect(allowedRes.headers['access-control-allow-origin']).toBe(
+      'https://movie-tickets-topaz.vercel.app'
+    );
+
+    const blockedRes = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://untrusted.example.com');
+    expect(blockedRes.status).toBe(403);
+  });
 });
